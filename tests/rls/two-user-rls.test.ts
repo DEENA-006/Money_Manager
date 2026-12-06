@@ -104,8 +104,18 @@ describe("Two-user PostgreSQL Row Level Security verification (Phase 1 Core Logg
       path.resolve(process.cwd(), "supabase/migrations/0003_phase1_core_logging.sql"),
       "utf8"
     );
+    const sql4 = fs.readFileSync(
+      path.resolve(process.cwd(), "supabase/migrations/0004_settings_palette.sql"),
+      "utf8"
+    );
+    const sql5 = fs.readFileSync(
+      path.resolve(process.cwd(), "supabase/migrations/0005_phase2_pwa_reminders.sql"),
+      "utf8"
+    );
     await db.exec(sql1);
     await db.exec(sql3);
+    await db.exec(sql4);
+    await db.exec(sql5);
 
     await db.query(
       "INSERT INTO auth.users (id, email) VALUES ($1, $2), ($3, $4), ($5, $6)",
@@ -129,12 +139,28 @@ describe("Two-user PostgreSQL Row Level Security verification (Phase 1 Core Logg
     expect(bCats.rows).toHaveLength(13);
 
     const aSettings = await asUser(USER_A, (run) =>
-      run("SELECT user_id, currency, timezone FROM public.settings")
+      run("SELECT user_id, currency, timezone, palette FROM public.settings")
     );
     expect(aSettings.rows).toHaveLength(1);
     expect(aSettings.rows[0].user_id).toBe(USER_A.id);
     expect(aSettings.rows[0].currency).toBe("INR");
     expect(aSettings.rows[0].timezone).toBe("Asia/Kolkata");
+    expect(aSettings.rows[0].palette).toBe("green");
+
+    await asUser(USER_A, (run) =>
+      run("UPDATE public.settings SET palette = 'gold' WHERE user_id = $1", [USER_A.id])
+    );
+    await expect(
+      asUser(USER_A, (run) =>
+        run("UPDATE public.settings SET palette = 'blue' WHERE user_id = $1", [
+          USER_A.id,
+        ])
+      )
+    ).rejects.toThrow();
+    const bSettings = await asUser(USER_B, (run) =>
+      run("SELECT palette FROM public.settings WHERE user_id = $1", [USER_B.id])
+    );
+    expect(bSettings.rows[0].palette).toBe("green");
   });
 
   it("strictly isolates transactions, shortcuts, recurring_rules, daily_logs, and settings between User A and User B", async () => {
@@ -354,5 +380,125 @@ describe("Two-user PostgreSQL Row Level Security verification (Phase 1 Core Logg
       ])
     );
     expect(probe.rows[0].is_member).toBe(false);
+  });
+
+  it("strictly isolates notifications, reminder_log, push_subscriptions, and telegram_link_codes between User A and User B", async () => {
+    const subA = await asUser(USER_A, (run) =>
+      run(
+        `INSERT INTO public.push_subscriptions (user_id, endpoint, p256dh, auth, user_agent)
+         VALUES ($1, 'https://push.example/device-a', 'p256dh-key-user-a-0001', 'auth-secret-a', 'Chrome Android')
+         RETURNING id, auth, last_seen_at`,
+        [USER_A.id]
+      )
+    );
+    expect(subA.rows[0].auth).toBe("auth-secret-a");
+    expect(subA.rows[0].last_seen_at).toBeTruthy();
+
+    const notifA = await asUser(USER_A, (run) =>
+      run(
+        `INSERT INTO public.notifications (user_id, type, title, body, link)
+         VALUES ($1, 'reminder', 'Quick check-in', 'Log today expenses', '/add')
+         RETURNING id`,
+        [USER_A.id]
+      )
+    );
+    const notifId = notifA.rows[0].id as string;
+
+    await asUser(USER_A, (run) =>
+      run(
+        `INSERT INTO public.reminder_log (user_id, local_date, type)
+         VALUES ($1, '2026-12-05', 'reminder')`,
+        [USER_A.id]
+      )
+    );
+
+    await asUser(USER_A, (run) =>
+      run(
+        `INSERT INTO public.telegram_link_codes (user_id, code, expires_at)
+         VALUES ($1, 'TESTCODE1', '2026-12-06T00:00:00Z')`,
+        [USER_A.id]
+      )
+    );
+
+    // User B cannot see any of User A's Phase 2 rows
+    expect(
+      (await asUser(USER_B, (run) => run("SELECT id FROM public.push_subscriptions")))
+        .rows
+    ).toHaveLength(0);
+    expect(
+      (await asUser(USER_B, (run) => run("SELECT id FROM public.notifications"))).rows
+    ).toHaveLength(0);
+    expect(
+      (await asUser(USER_B, (run) => run("SELECT id FROM public.reminder_log"))).rows
+    ).toHaveLength(0);
+    expect(
+      (await asUser(USER_B, (run) => run("SELECT id FROM public.telegram_link_codes")))
+        .rows
+    ).toHaveLength(0);
+
+    // User B cannot mark User A's notification read or delete User A's push device
+    expect(
+      (
+        await asUser(USER_B, (run) =>
+          run(
+            "UPDATE public.notifications SET read_at = now() WHERE id = $1 RETURNING id",
+            [notifId]
+          )
+        )
+      ).rows
+    ).toHaveLength(0);
+    expect(
+      (
+        await asUser(USER_B, (run) =>
+          run("DELETE FROM public.push_subscriptions WHERE id = $1 RETURNING id", [
+            subA.rows[0].id,
+          ])
+        )
+      ).rows
+    ).toHaveLength(0);
+
+    // User B cannot insert Phase 2 rows impersonating User A
+    await expect(
+      asUser(USER_B, (run) =>
+        run(
+          `INSERT INTO public.notifications (user_id, type, title, body)
+           VALUES ($1, 'system', 'Spoof', 'Attack')`,
+          [USER_A.id]
+        )
+      )
+    ).rejects.toThrow();
+    await expect(
+      asUser(USER_B, (run) =>
+        run(
+          `INSERT INTO public.reminder_log (user_id, local_date, type)
+           VALUES ($1, '2026-12-05', 'nudge')`,
+          [USER_A.id]
+        )
+      )
+    ).rejects.toThrow();
+
+    // User A can read and mark own notification read & update new settings columns
+    const readOwn = await asUser(USER_A, (run) =>
+      run(
+        "UPDATE public.notifications SET read_at = now() WHERE id = $1 RETURNING read_at",
+        [notifId]
+      )
+    );
+    expect(readOwn.rows[0].read_at).toBeTruthy();
+
+    const updatedSettings = await asUser(USER_A, (run) =>
+      run(
+        `UPDATE public.settings
+         SET weekly_summary_enabled = true,
+             weekly_summary_day = 'friday',
+             weekly_summary_time = '20:30:00',
+             quiet_hours_start = '22:00:00',
+             quiet_hours_end = '07:00:00'
+         WHERE user_id = $1
+         RETURNING weekly_summary_day, weekly_summary_time, quiet_hours_start, quiet_hours_end`,
+        [USER_A.id]
+      )
+    );
+    expect(updatedSettings.rows[0].weekly_summary_day).toBe("friday");
   });
 });

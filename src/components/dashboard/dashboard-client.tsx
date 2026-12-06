@@ -170,6 +170,7 @@ export function DashboardClient({
       userEmail={userEmail}
       displayName={displayName}
       timezone={timezone}
+      serverPalette={effectiveSettings?.palette ?? null}
       wideLayout
     >
       <div className="flex flex-col gap-4 md:grid md:grid-cols-2 md:gap-5 lg:grid-cols-12">

@@ -6,6 +6,7 @@ import { APP_CONFIG, type AppLocale } from "@/config/app";
 import type { NumberFormatMode } from "@/lib/format/currency";
 import type {
   TextSizePreference,
+  ThemePalette,
   ThemePreference,
 } from "@/components/providers/theme-provider";
 
@@ -101,9 +102,18 @@ export async function getAuthenticatedAppContext(options?: {
         reminder_time: row.reminder_time ?? APP_CONFIG.defaultReminderTime,
         reminder_enabled: Boolean(row.reminder_enabled),
         weekly_summary_enabled: Boolean(row.weekly_summary_enabled),
+        weekly_summary_day: (row.weekly_summary_day ??
+          APP_CONFIG.defaultWeeklySummaryDay) as LocalSettings["weekly_summary_day"],
+        weekly_summary_time:
+          row.weekly_summary_time ?? APP_CONFIG.defaultWeeklySummaryTime,
+        quiet_hours_start: row.quiet_hours_start ?? null,
+        quiet_hours_end: row.quiet_hours_end ?? null,
+        telegram_enabled: Boolean(row.telegram_enabled),
+        telegram_linked: Boolean(row.telegram_chat_id),
         week_start_day: (row.week_start_day ?? "monday") as
           "sunday" | "monday" | "saturday",
         theme: (row.theme ?? "light") as ThemePreference,
+        palette: (row.palette === "gold" ? "gold" : "green") as ThemePalette,
         text_size: (row.text_size ?? "normal") as TextSizePreference,
         monthly_income:
           row.monthly_income !== null && row.monthly_income !== undefined

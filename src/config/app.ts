@@ -9,6 +9,8 @@ export const APP_CONFIG = {
   defaultPalette: "green",
   defaultTheme: "light",
   defaultReminderTime: "18:00",
+  defaultWeeklySummaryDay: "sunday",
+  defaultWeeklySummaryTime: "19:00",
   privacyPolicyVersion: "2026-12-01",
   themeColorLight: "#EEF4EF",
   themeColorDark: "#0D1511",

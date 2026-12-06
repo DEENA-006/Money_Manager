@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { getLocalDb } from "@/lib/offline/db";
+import { flushPendingPaletteForUser } from "@/lib/offline/palette-sync";
 import { flushOutboxForUser, type SyncStatus } from "@/lib/offline/sync";
 
 interface SyncContextValue {
@@ -66,7 +67,10 @@ export function SyncProvider({
 
   const syncNow = React.useCallback(async () => {
     if (!userId) return;
-    const result = await flushOutboxForUser(userId);
+    const [result] = await Promise.all([
+      flushOutboxForUser(userId),
+      flushPendingPaletteForUser(userId),
+    ]);
     setStatus(result.status);
     setPendingCount(result.pendingCount);
   }, [userId]);
@@ -103,7 +107,10 @@ export function SyncProvider({
     if (!userId || !isOnline) return;
     let active = true;
     const run = async () => {
-      const result = await flushOutboxForUser(userId);
+      const [result] = await Promise.all([
+        flushOutboxForUser(userId),
+        flushPendingPaletteForUser(userId),
+      ]);
       if (!active) return;
       setStatus(result.status);
       setPendingCount(result.pendingCount);

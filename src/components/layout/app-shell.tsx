@@ -32,6 +32,7 @@ import {
   Search,
   Settings,
   ShieldCheck,
+  Smartphone,
   Sun,
   Target,
   Type,
@@ -51,6 +52,7 @@ import {
   type ThemePalette,
   type ThemePreference,
 } from "@/components/providers/theme-provider";
+import { savePaletteOfflineFirst } from "@/lib/offline/palette-sync";
 import { SyncProvider, useSync } from "@/components/providers/sync-provider";
 import {
   BrandLogoMark,
@@ -64,6 +66,7 @@ interface AppShellProps {
   userEmail?: string | null;
   displayName?: string | null;
   timezone?: string | null;
+  serverPalette?: ThemePalette | null;
   onSignOut?: () => void;
   wideLayout?: boolean;
 }
@@ -77,6 +80,16 @@ interface SidebarNavItem {
 }
 
 const emptySubscribe = () => () => {};
+
+interface AppNotificationItem {
+  id: string;
+  type: "reminder" | "nudge" | "weekly_summary" | "system";
+  title: string;
+  body: string;
+  link: string | null;
+  read_at: string | null;
+  created_at: string;
+}
 
 function SyncPill({ compact = false }: { compact?: boolean }) {
   const { t } = useI18n();
@@ -196,6 +209,7 @@ function AppShellInner({
   userEmail,
   displayName,
   timezone,
+  serverPalette,
   onSignOut,
   wideLayout = false,
 }: AppShellProps) {
@@ -203,12 +217,19 @@ function AppShellInner({
   const searchParams = useSearchParams();
   const router = useRouter();
   const { locale, setLocale, t } = useI18n();
-  const { theme, setTheme, palette, setPalette, textSize, setTextSize } = useTheme();
+  const { theme, setTheme, palette, syncServerPalette, textSize, setTextSize } =
+    useTheme();
   const { isOnline } = useSync();
 
   const activeFeature = searchParams.get("feature");
   const isAuthenticated = Boolean(userId || userEmail);
   const effectiveTimezone = timezone ?? APP_CONFIG.defaultTimezone;
+
+  React.useEffect(() => {
+    if (isAuthenticated && serverPalette) {
+      syncServerPalette(serverPalette);
+    }
+  }, [isAuthenticated, serverPalette, syncServerPalette]);
 
   const isClient = React.useSyncExternalStore(
     emptySubscribe,
@@ -230,6 +251,9 @@ function AppShellInner({
   const [moreSheetOpen, setMoreSheetOpen] = React.useState(false);
   const [tabletDrawerOpen, setTabletDrawerOpen] = React.useState(false);
   const [desktopSidebarOpen, setDesktopSidebarOpen] = React.useState(true);
+  const [notifications, setNotifications] = React.useState<AppNotificationItem[]>([]);
+  const [unreadCount, setUnreadCount] = React.useState(0);
+  const [markingAllRead, setMarkingAllRead] = React.useState(false);
 
   const notifRef = React.useRef<HTMLDivElement | null>(null);
   const userMenuRef = React.useRef<HTMLDivElement | null>(null);
@@ -296,8 +320,195 @@ function AppShellInner({
     userEmail
   );
 
-  // Real in-app alert/due count (0 when no alerts exist; never fabricated)
-  const notificationCount = 0;
+  const loadNotificationsFromServer = React.useCallback(async () => {
+    if (!isAuthenticated || !isOnline || typeof fetch === "undefined") {
+      return null;
+    }
+    try {
+      const res = await fetch("/api/notifications", {
+        method: "GET",
+        cache: "no-store",
+      });
+      if (!res.ok) return null;
+      return (await res.json()) as {
+        notifications?: AppNotificationItem[];
+        unreadCount?: number;
+      };
+    } catch {
+      return null;
+    }
+  }, [isAuthenticated, isOnline]);
+
+  const refreshNotifications = React.useCallback(async () => {
+    const body = await loadNotificationsFromServer();
+    if (!body) return;
+    setNotifications(body.notifications ?? []);
+    setUnreadCount(body.unreadCount ?? 0);
+  }, [loadNotificationsFromServer]);
+
+  React.useEffect(() => {
+    if (!isAuthenticated || !isOnline) return;
+    let active = true;
+    const syncInitial = async () => {
+      const body = await loadNotificationsFromServer();
+      if (!active || !body) return;
+      setNotifications(body.notifications ?? []);
+      setUnreadCount(body.unreadCount ?? 0);
+    };
+    void syncInitial();
+    const onRefresh = () => {
+      void refreshNotifications();
+    };
+    window.addEventListener("mm:notifications-refresh", onRefresh);
+    return () => {
+      active = false;
+      window.removeEventListener("mm:notifications-refresh", onRefresh);
+    };
+  }, [isAuthenticated, isOnline, loadNotificationsFromServer, refreshNotifications]);
+
+  const handleToggleNotifications = () => {
+    setNotifOpen((prev) => {
+      const next = !prev;
+      if (next) {
+        void refreshNotifications();
+      }
+      return next;
+    });
+    setUserMenuOpen(false);
+  };
+
+  const handleMarkNotificationRead = async (item: AppNotificationItem) => {
+    const wasUnread = !item.read_at;
+    if (wasUnread) {
+      const nowIso = new Date().toISOString();
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === item.id ? { ...n, read_at: nowIso } : n))
+      );
+      setUnreadCount((prev) => Math.max(0, prev - 1));
+      try {
+        await fetch("/api/notifications/read", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: item.id }),
+        });
+      } catch {
+        // Keep optimistic UI read state
+      }
+    }
+    setNotifOpen(false);
+    if (item.link) {
+      router.push(item.link);
+    }
+  };
+
+  const handleMarkAllRead = async () => {
+    if (unreadCount === 0 || markingAllRead) return;
+    setMarkingAllRead(true);
+    const nowIso = new Date().toISOString();
+    setNotifications((prev) =>
+      prev.map((n) => (n.read_at ? n : { ...n, read_at: nowIso }))
+    );
+    setUnreadCount(0);
+    try {
+      await fetch("/api/notifications/read", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ all: true }),
+      });
+    } catch {
+      // Keep optimistic read state
+    } finally {
+      setMarkingAllRead(false);
+    }
+  };
+
+  const notificationCount = unreadCount;
+
+  const renderNotificationDropdown = (positionClassName: string) => (
+    <div
+      role="region"
+      aria-label={t("topbar.notificationsLabel")}
+      data-testid="notifications-dropdown"
+      className={cn(
+        "card-soft-surface absolute top-13 z-50 w-80 max-w-[calc(100vw-1.5rem)] rounded-2xl bg-card p-3.5 shadow-lg",
+        positionClassName
+      )}
+    >
+      <div className="mb-2 flex items-center justify-between gap-2 border-b border-border pb-2">
+        <p className="text-sm font-semibold text-foreground">
+          {t("topbar.notificationsLabel")}
+        </p>
+        {unreadCount > 0 && (
+          <button
+            type="button"
+            disabled={markingAllRead}
+            onClick={() => void handleMarkAllRead()}
+            className="min-h-8 cursor-pointer rounded-lg px-2 text-xs font-semibold text-primary hover:bg-muted disabled:opacity-50"
+          >
+            {t("topbar.markAllRead")}
+          </button>
+        )}
+      </div>
+
+      {notifications.length === 0 ? (
+        <div className="py-2">
+          <p className="text-sm font-semibold text-foreground">
+            {t("topbar.notificationsEmptyTitle")}
+          </p>
+          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+            {t("topbar.notificationsEmptyBody")}
+          </p>
+        </div>
+      ) : (
+        <ul className="max-h-72 space-y-1.5 overflow-y-auto pr-0.5">
+          {notifications.map((item) => {
+            const isUnread = !item.read_at;
+            return (
+              <li key={item.id}>
+                <button
+                  type="button"
+                  onClick={() => void handleMarkNotificationRead(item)}
+                  className={cn(
+                    "w-full cursor-pointer rounded-xl border p-2.5 text-left transition-colors hover:bg-muted",
+                    isUnread
+                      ? "border-primary/25 bg-accent/60"
+                      : "border-border bg-background/50"
+                  )}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="text-xs font-semibold text-foreground">
+                      {item.title}
+                    </span>
+                    {isUnread && (
+                      <span
+                        className="mt-1 size-2 shrink-0 rounded-full bg-primary"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </div>
+                  <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
+                    {item.body}
+                  </p>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {isAuthenticated && (
+        <div className="mt-2 border-t border-border pt-2">
+          <Link
+            href="/settings#notifications"
+            onClick={() => setNotifOpen(false)}
+            className="flex min-h-9 items-center justify-between rounded-xl px-2 text-xs font-semibold text-primary hover:bg-muted"
+          >
+            <span>{t("topbar.notificationSettingsLink")}</span>
+          </Link>
+        </div>
+      )}
+    </div>
+  );
 
   const sidebarItems: SidebarNavItem[] = isAuthenticated
     ? [
@@ -439,7 +650,7 @@ function AppShellInner({
 
   const togglePalette = () => {
     const next: ThemePalette = palette === "green" ? "gold" : "green";
-    setPalette(next);
+    void savePaletteOfflineFirst({ userId, palette: next, isOnline });
   };
 
   const cycleTextSize = () => {
@@ -543,6 +754,7 @@ function AppShellInner({
                   { href: "/today", label: t("nav.today"), icon: CalendarDays },
                   { href: "/add", label: t("nav.add"), icon: PlusCircle },
                   { href: "/recurring", label: t("nav.recurring"), icon: Repeat },
+                  { href: "/install", label: t("nav.installApp"), icon: Smartphone },
                 ].map((sub) => {
                   const Icon = sub.icon;
                   const active = pathname.startsWith(sub.href);
@@ -697,10 +909,7 @@ function AppShellInner({
                       ? t("topbar.notificationsCount", { count: notificationCount })
                       : t("topbar.notificationsLabel")
                   }
-                  onClick={() => {
-                    setNotifOpen((v) => !v);
-                    setUserMenuOpen(false);
-                  }}
+                  onClick={handleToggleNotifications}
                   className="relative flex size-11 cursor-pointer items-center justify-center rounded-full border border-border bg-background text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <Bell className="size-4" aria-hidden="true" />
@@ -711,20 +920,7 @@ function AppShellInner({
                   )}
                 </button>
 
-                {notifOpen && (
-                  <div
-                    role="region"
-                    aria-label={t("topbar.notificationsLabel")}
-                    className="card-soft-surface absolute right-0 top-13 z-50 w-72 rounded-2xl bg-card p-4 shadow-lg"
-                  >
-                    <p className="text-sm font-semibold text-foreground">
-                      {t("topbar.notificationsEmptyTitle")}
-                    </p>
-                    <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                      {t("topbar.notificationsEmptyBody")}
-                    </p>
-                  </div>
-                )}
+                {notifOpen && renderNotificationDropdown("right-0")}
               </div>
 
               {/* User Avatar & Dropdown */}
@@ -888,16 +1084,19 @@ function AppShellInner({
               <button
                 type="button"
                 aria-expanded={notifOpen}
-                aria-label={t("topbar.notificationsLabel")}
-                onClick={() => {
-                  setNotifOpen((v) => !v);
-                  setUserMenuOpen(false);
-                }}
+                aria-label={
+                  notificationCount > 0
+                    ? t("topbar.notificationsCount", { count: notificationCount })
+                    : t("topbar.notificationsLabel")
+                }
+                onClick={handleToggleNotifications}
                 className="relative flex size-11 cursor-pointer items-center justify-center rounded-full border border-border bg-background text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <Bell className="size-4" aria-hidden="true" />
                 {notificationCount > 0 && (
-                  <span className="absolute right-1.5 top-1.5 size-2 rounded-full bg-primary" />
+                  <span className="absolute -right-0.5 -top-0.5 flex min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground">
+                    {notificationCount}
+                  </span>
                 )}
               </button>
 
@@ -915,20 +1114,7 @@ function AppShellInner({
               </button>
             </div>
 
-            {notifOpen && (
-              <div
-                role="region"
-                aria-label={t("topbar.notificationsLabel")}
-                className="card-soft-surface absolute right-3 top-14 z-50 w-72 rounded-2xl bg-card p-4 shadow-lg"
-              >
-                <p className="text-sm font-semibold">
-                  {t("topbar.notificationsEmptyTitle")}
-                </p>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {t("topbar.notificationsEmptyBody")}
-                </p>
-              </div>
-            )}
+            {notifOpen && renderNotificationDropdown("right-3 top-14")}
 
             {userMenuOpen && (
               <div
@@ -1107,17 +1293,30 @@ function AppShellInner({
                   );
                 })}
                 {isAuthenticated && (
-                  <Link
-                    href="/recurring"
-                    onClick={() => setMoreSheetOpen(false)}
-                    className="flex min-h-11 items-center gap-2.5 rounded-2xl border border-border bg-background px-3 py-2 text-xs font-medium text-foreground hover:bg-muted"
-                  >
-                    <Repeat
-                      className="size-4 shrink-0 text-primary"
-                      aria-hidden="true"
-                    />
-                    <span className="truncate">{t("nav.recurring")}</span>
-                  </Link>
+                  <>
+                    <Link
+                      href="/recurring"
+                      onClick={() => setMoreSheetOpen(false)}
+                      className="flex min-h-11 items-center gap-2.5 rounded-2xl border border-border bg-background px-3 py-2 text-xs font-medium text-foreground hover:bg-muted"
+                    >
+                      <Repeat
+                        className="size-4 shrink-0 text-primary"
+                        aria-hidden="true"
+                      />
+                      <span className="truncate">{t("nav.recurring")}</span>
+                    </Link>
+                    <Link
+                      href="/install"
+                      onClick={() => setMoreSheetOpen(false)}
+                      className="flex min-h-11 items-center gap-2.5 rounded-2xl border border-border bg-background px-3 py-2 text-xs font-medium text-foreground hover:bg-muted"
+                    >
+                      <Smartphone
+                        className="size-4 shrink-0 text-primary"
+                        aria-hidden="true"
+                      />
+                      <span className="truncate">{t("nav.installApp")}</span>
+                    </Link>
+                  </>
                 )}
               </div>
 

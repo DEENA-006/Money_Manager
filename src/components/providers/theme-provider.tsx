@@ -1,6 +1,12 @@
 "use client";
 
 import * as React from "react";
+import {
+  applyPaletteToLocalStorage,
+  PALETTE_STORAGE_KEY,
+  syncPaletteFromServer,
+  THEME_CHANGE_EVENT,
+} from "@/lib/offline/palette-sync";
 
 export type ThemePalette = "green" | "gold";
 export type ThemePreference = "light" | "dark" | "system";
@@ -12,23 +18,25 @@ interface ThemeContextValue {
   palette: ThemePalette;
   textSize: TextSizePreference;
   setTheme: (next: ThemePreference) => void;
-  setPalette: (next: ThemePalette) => void;
+  setPalette: (
+    next: ThemePalette,
+    options?: { markPending?: boolean; clearPending?: boolean }
+  ) => void;
+  syncServerPalette: (serverPalette?: string | null) => void;
   setTextSize: (next: TextSizePreference) => void;
 }
 
 const ThemeContext = React.createContext<ThemeContextValue | null>(null);
 
 const THEME_STORAGE_KEY = "mm_theme";
-const PALETTE_STORAGE_KEY = "mm_palette";
 const TEXT_SIZE_STORAGE_KEY = "mm_text_size";
-const STORAGE_EVENT = "mm-theme-change";
 
 function subscribeStorage(callback: () => void) {
   window.addEventListener("storage", callback);
-  window.addEventListener(STORAGE_EVENT, callback);
+  window.addEventListener(THEME_CHANGE_EVENT, callback);
   return () => {
     window.removeEventListener("storage", callback);
-    window.removeEventListener(STORAGE_EVENT, callback);
+    window.removeEventListener(THEME_CHANGE_EVENT, callback);
   };
 }
 
@@ -108,17 +116,26 @@ export function ThemeProvider({
 
   const setTheme = React.useCallback((next: ThemePreference) => {
     window.localStorage.setItem(THEME_STORAGE_KEY, next);
-    window.dispatchEvent(new Event(STORAGE_EVENT));
+    window.dispatchEvent(new Event(THEME_CHANGE_EVENT));
   }, []);
 
-  const setPalette = React.useCallback((next: ThemePalette) => {
-    window.localStorage.setItem(PALETTE_STORAGE_KEY, next);
-    window.dispatchEvent(new Event(STORAGE_EVENT));
+  const setPalette = React.useCallback(
+    (
+      next: ThemePalette,
+      options?: { markPending?: boolean; clearPending?: boolean }
+    ) => {
+      applyPaletteToLocalStorage(next, options);
+    },
+    []
+  );
+
+  const syncServerPalette = React.useCallback((serverPalette?: string | null) => {
+    syncPaletteFromServer(serverPalette);
   }, []);
 
   const setTextSize = React.useCallback((next: TextSizePreference) => {
     window.localStorage.setItem(TEXT_SIZE_STORAGE_KEY, next);
-    window.dispatchEvent(new Event(STORAGE_EVENT));
+    window.dispatchEvent(new Event(THEME_CHANGE_EVENT));
   }, []);
 
   const value = React.useMemo(
@@ -129,9 +146,19 @@ export function ThemeProvider({
       textSize,
       setTheme,
       setPalette,
+      syncServerPalette,
       setTextSize,
     }),
-    [theme, resolvedTheme, palette, textSize, setTheme, setPalette, setTextSize]
+    [
+      theme,
+      resolvedTheme,
+      palette,
+      textSize,
+      setTheme,
+      setPalette,
+      syncServerPalette,
+      setTextSize,
+    ]
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;

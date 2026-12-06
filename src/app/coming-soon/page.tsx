@@ -37,6 +37,7 @@ export default async function ComingSoonPage({
       userEmail={ctx.userEmail}
       displayName={ctx.displayName}
       timezone={ctx.settings?.timezone ?? null}
+      serverPalette={ctx.settings?.palette ?? null}
     />
   );
 }

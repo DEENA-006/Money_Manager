@@ -9,6 +9,7 @@ import {
   type LocalShortcut,
   type LocalTransaction,
 } from "@/lib/offline/db";
+import { syncPaletteFromServer } from "@/lib/offline/palette-sync";
 import type { RecurringRuleRow } from "@/lib/recurring/processor";
 
 export interface WorkspaceSnapshot {
@@ -62,7 +63,12 @@ export function useWorkspaceData(
       db.dailyLogs.where("user_id").equals(uid).toArray(),
     ]);
 
-    if (s) setSettings(s);
+    if (s) {
+      setSettings({
+        ...s,
+        palette: s.palette === "gold" ? "gold" : "green",
+      });
+    }
     if (cats.length > 0) setCategories(cats);
     setShortcuts(scs);
     txs.sort((a, b) =>
@@ -125,7 +131,11 @@ export function useWorkspaceData(
         [db.settings, db.categories, db.shortcuts, db.transactions, db.dailyLogs],
         async () => {
           if (data.settings) {
-            await db.settings.put(data.settings);
+            await db.settings.put({
+              ...data.settings,
+              palette: data.settings.palette === "gold" ? "gold" : "green",
+            });
+            syncPaletteFromServer(data.settings.palette);
           }
           await db.categories.where("user_id").equals(userId).delete();
           if (data.categories.length > 0) {

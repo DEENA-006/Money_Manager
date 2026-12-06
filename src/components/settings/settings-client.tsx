@@ -2,13 +2,15 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Check, LoaderCircle, ShieldCheck } from "lucide-react";
+import { Check, LoaderCircle, Send, ShieldCheck } from "lucide-react";
 import { APP_CONFIG, SUPPORTED_LOCALES, type AppLocale } from "@/config/app";
 import { LOCALE_LABELS } from "@/lib/i18n";
 import { SUPPORTED_CURRENCIES, type NumberFormatMode } from "@/lib/format/currency";
 import { COMMON_TIMEZONES } from "@/lib/datetime/timezone";
-import type { LocalSettings } from "@/lib/offline/db";
+import { getLocalDb, type LocalSettings } from "@/lib/offline/db";
+import { savePaletteOfflineFirst } from "@/lib/offline/palette-sync";
 import { useWorkspaceData } from "@/lib/offline/use-workspace-data";
+import { useSync } from "@/components/providers/sync-provider";
 import { settingsPatchSchema } from "@/lib/validation/phase1";
 import { useI18n } from "@/components/providers/i18n-provider";
 import {
@@ -19,15 +21,33 @@ import {
 } from "@/components/providers/theme-provider";
 import { AppShell } from "@/components/layout/app-shell";
 import { CategoryManager } from "@/components/categories/category-manager";
+import { PushPermissionCard } from "@/components/notifications/push-permission-card";
+
+type WeekdayOption =
+  "sunday" | "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday";
+
+const WEEKDAY_OPTIONS: readonly WeekdayOption[] = [
+  "sunday",
+  "monday",
+  "tuesday",
+  "wednesday",
+  "thursday",
+  "friday",
+  "saturday",
+] as const;
 
 export function SettingsClient({
   userId,
   userEmail,
   initialSettings,
+  telegramFeatureEnabled = false,
+  telegramBotUsername = null,
 }: {
   userId: string;
   userEmail: string | null;
   initialSettings: LocalSettings | null;
+  telegramFeatureEnabled?: boolean;
+  telegramBotUsername?: string | null;
 }) {
   const workspace = useWorkspaceData(userId, initialSettings);
 
@@ -36,8 +56,14 @@ export function SettingsClient({
       userId={userId}
       userEmail={userEmail}
       timezone={workspace.settings?.timezone ?? initialSettings?.timezone ?? null}
+      serverPalette={workspace.settings?.palette ?? initialSettings?.palette ?? null}
     >
-      <SettingsBody initialSettings={initialSettings} workspace={workspace} />
+      <SettingsBody
+        initialSettings={initialSettings}
+        workspace={workspace}
+        telegramFeatureEnabled={telegramFeatureEnabled}
+        telegramBotUsername={telegramBotUsername}
+      />
     </AppShell>
   );
 }
@@ -45,12 +71,17 @@ export function SettingsClient({
 function SettingsBody({
   initialSettings,
   workspace,
+  telegramFeatureEnabled,
+  telegramBotUsername,
 }: {
   initialSettings: LocalSettings | null;
   workspace: ReturnType<typeof useWorkspaceData>;
+  telegramFeatureEnabled: boolean;
+  telegramBotUsername: string | null;
 }) {
   const { locale, setLocale, t } = useI18n();
   const { theme, setTheme, palette, setPalette, textSize, setTextSize } = useTheme();
+  const { isOnline } = useSync();
 
   const effective = workspace.settings ?? initialSettings;
   const [language, setLanguage] = React.useState<AppLocale>(
@@ -71,6 +102,9 @@ function SettingsBody({
   const [themePref, setThemePref] = React.useState<ThemePreference>(
     effective?.theme ?? theme
   );
+  const [palettePref, setPalettePref] = React.useState<ThemePalette>(
+    effective?.palette ?? palette
+  );
   const [textSizePref, setTextSizePref] = React.useState<TextSizePreference>(
     effective?.text_size ?? textSize
   );
@@ -80,6 +114,29 @@ function SettingsBody({
   const [reminderEnabled, setReminderEnabled] = React.useState(
     effective?.reminder_enabled ?? false
   );
+  const [weeklySummaryEnabled, setWeeklySummaryEnabled] = React.useState(
+    effective?.weekly_summary_enabled ?? false
+  );
+  const [weeklySummaryDay, setWeeklySummaryDay] = React.useState<WeekdayOption>(
+    effective?.weekly_summary_day ?? APP_CONFIG.defaultWeeklySummaryDay
+  );
+  const [weeklySummaryTime, setWeeklySummaryTime] = React.useState(
+    effective?.weekly_summary_time?.slice(0, 5) ?? APP_CONFIG.defaultWeeklySummaryTime
+  );
+  const [quietHoursStart, setQuietHoursStart] = React.useState(
+    effective?.quiet_hours_start?.slice(0, 5) ?? ""
+  );
+  const [quietHoursEnd, setQuietHoursEnd] = React.useState(
+    effective?.quiet_hours_end?.slice(0, 5) ?? ""
+  );
+  const [telegramEnabled, setTelegramEnabled] = React.useState(
+    effective?.telegram_enabled ?? false
+  );
+  const [telegramLinked, setTelegramLinked] = React.useState(
+    effective?.telegram_linked ?? false
+  );
+  const [telegramCode, setTelegramCode] = React.useState<string | null>(null);
+  const [telegramBusy, setTelegramBusy] = React.useState(false);
   const [monthlyIncome, setMonthlyIncome] = React.useState(
     effective?.monthly_income ?? ""
   );
@@ -97,6 +154,18 @@ function SettingsBody({
     return [...set];
   }, [timezone]);
 
+  const handleSelectPalette = async (next: ThemePalette) => {
+    setPalettePref(next);
+    const result = await savePaletteOfflineFirst({
+      userId: effective?.user_id,
+      palette: next,
+      isOnline,
+    });
+    if (result.settings) {
+      workspace.setSettings(result.settings);
+    }
+  };
+
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
@@ -109,9 +178,16 @@ function SettingsBody({
       timezone,
       week_start_day: weekStartDay,
       theme: themePref,
+      palette: palettePref,
       text_size: textSizePref,
       reminder_time: reminderTime,
       reminder_enabled: reminderEnabled,
+      weekly_summary_enabled: weeklySummaryEnabled,
+      weekly_summary_day: weeklySummaryDay,
+      weekly_summary_time: weeklySummaryTime,
+      quiet_hours_start: quietHoursStart.trim() || null,
+      quiet_hours_end: quietHoursEnd.trim() || null,
+      ...(telegramFeatureEnabled ? { telegram_enabled: telegramEnabled } : {}),
       monthly_income: monthlyIncome.trim() || null,
       monthly_savings_goal: savingsGoal.trim() || null,
     });
@@ -133,12 +209,19 @@ function SettingsBody({
         return;
       }
       const body = (await res.json()) as { settings: LocalSettings };
+      const db = getLocalDb();
+      await db.settings.put({
+        ...body.settings,
+        palette: palettePref,
+      });
       workspace.setSettings(body.settings);
       setLocale(language);
       setTheme(themePref);
+      setPalette(palettePref, { clearPending: true });
       setTextSize(textSizePref);
       setSavedNotice(true);
     } catch {
+      setPalette(palettePref, { markPending: true });
       setErrorMsg(t("settings.saveError"));
     } finally {
       setSaving(false);
@@ -308,7 +391,7 @@ function SettingsBody({
                     key={opt.id}
                     type="button"
                     aria-pressed={selected}
-                    onClick={() => setPalette(opt.id)}
+                    onClick={() => void handleSelectPalette(opt.id)}
                     className={`flex min-h-14 cursor-pointer items-center gap-3 rounded-2xl border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                       selected
                         ? "border-primary bg-accent text-accent-foreground ring-2 ring-primary"
@@ -399,15 +482,118 @@ function SettingsBody({
           </div>
         </div>
 
-        <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-xs font-medium">
-          <input
-            type="checkbox"
-            checked={reminderEnabled}
-            onChange={(e) => setReminderEnabled(e.target.checked)}
-            className="size-4 accent-primary"
-          />
-          <span>{t("onboarding.enableRemindersToggle")}</span>
-        </label>
+        <div className="space-y-4 rounded-2xl border border-border bg-background/60 p-4">
+          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            {t("settings.scheduleSectionTitle")}
+          </p>
+
+          <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-xs font-medium">
+            <input
+              type="checkbox"
+              checked={reminderEnabled}
+              onChange={(e) => setReminderEnabled(e.target.checked)}
+              className="size-4 accent-primary"
+            />
+            <span>{t("onboarding.enableRemindersToggle")}</span>
+          </label>
+
+          <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-xs font-medium">
+            <input
+              type="checkbox"
+              checked={weeklySummaryEnabled}
+              onChange={(e) => setWeeklySummaryEnabled(e.target.checked)}
+              data-testid="weekly-summary-toggle"
+              className="size-4 accent-primary"
+            />
+            <span>{t("settings.weeklySummaryToggle")}</span>
+          </label>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <label
+                htmlFor="set-weekly-day"
+                className="mb-1 block text-xs font-medium"
+              >
+                {t("settings.weeklySummaryDayLabel")}
+              </label>
+              <select
+                id="set-weekly-day"
+                value={weeklySummaryDay}
+                onChange={(e) => setWeeklySummaryDay(e.target.value as WeekdayOption)}
+                className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm"
+              >
+                {WEEKDAY_OPTIONS.map((day) => (
+                  <option key={day} value={day}>
+                    {t(`common.weekdays.${day}`)}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label
+                htmlFor="set-weekly-time"
+                className="mb-1 block text-xs font-medium"
+              >
+                {t("settings.weeklySummaryTimeLabel")}
+              </label>
+              <input
+                id="set-weekly-time"
+                type="time"
+                value={weeklySummaryTime}
+                onChange={(e) => setWeeklySummaryTime(e.target.value)}
+                className="h-11 w-full rounded-xl border border-input bg-background px-3 font-mono text-sm"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="set-quiet-start"
+                className="mb-1 block text-xs font-medium"
+              >
+                {t("settings.quietHoursStartLabel")}
+              </label>
+              <input
+                id="set-quiet-start"
+                type="time"
+                value={quietHoursStart}
+                onChange={(e) => setQuietHoursStart(e.target.value)}
+                className="h-11 w-full rounded-xl border border-input bg-background px-3 font-mono text-sm"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="set-quiet-end" className="mb-1 block text-xs font-medium">
+                {t("settings.quietHoursEndLabel")}
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  id="set-quiet-end"
+                  type="time"
+                  value={quietHoursEnd}
+                  onChange={(e) => setQuietHoursEnd(e.target.value)}
+                  className="h-11 min-w-0 flex-1 rounded-xl border border-input bg-background px-3 font-mono text-sm"
+                />
+                {(quietHoursStart || quietHoursEnd) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuietHoursStart("");
+                      setQuietHoursEnd("");
+                    }}
+                    className="min-h-11 shrink-0 cursor-pointer rounded-xl border border-border bg-card px-3 text-xs font-medium hover:bg-muted"
+                  >
+                    {t("common.clear")}
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <p className="text-[11px] text-muted-foreground">
+            {t("settings.quietHoursHint")}
+          </p>
+        </div>
 
         {errorMsg && (
           <p role="alert" className="text-xs font-medium text-expense">
@@ -441,6 +627,128 @@ function SettingsBody({
           </button>
         </div>
       </form>
+
+      <section
+        id="notifications"
+        className="card-gold-surface space-y-4 rounded-3xl bg-card p-4 sm:p-5"
+      >
+        <div>
+          <h2 className="text-base font-semibold">
+            {t("settings.notificationsSectionTitle")}
+          </h2>
+          <p className="text-xs text-muted-foreground">
+            {t("settings.notificationsSectionSubtitle")}
+          </p>
+        </div>
+
+        <PushPermissionCard timezone={timezone} />
+
+        {telegramFeatureEnabled && (
+          <div className="space-y-3 rounded-2xl border border-border bg-background/60 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Send className="size-4 text-primary" aria-hidden="true" />
+                <h3 className="text-sm font-semibold text-foreground">
+                  {t("settings.telegramTitle")}
+                </h3>
+              </div>
+              <span className="rounded-full bg-accent px-2.5 py-0.5 text-[11px] font-semibold text-accent-foreground">
+                {telegramLinked
+                  ? t("settings.telegramConnected")
+                  : t("settings.telegramNotConnected")}
+              </span>
+            </div>
+
+            <p className="text-xs text-muted-foreground">
+              {t("settings.telegramDesc")}
+            </p>
+
+            {telegramLinked ? (
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="flex min-h-11 cursor-pointer items-center gap-2 text-xs font-medium">
+                  <input
+                    type="checkbox"
+                    checked={telegramEnabled}
+                    onChange={(e) => setTelegramEnabled(e.target.checked)}
+                    className="size-4 accent-primary"
+                  />
+                  <span>{t("settings.telegramToggle")}</span>
+                </label>
+                <button
+                  type="button"
+                  disabled={telegramBusy}
+                  onClick={async () => {
+                    setTelegramBusy(true);
+                    try {
+                      const res = await fetch("/api/telegram/link", {
+                        method: "DELETE",
+                      });
+                      if (res.ok) {
+                        setTelegramLinked(false);
+                        setTelegramEnabled(false);
+                        setTelegramCode(null);
+                      }
+                    } finally {
+                      setTelegramBusy(false);
+                    }
+                  }}
+                  className="min-h-11 cursor-pointer rounded-xl border border-border px-3 text-xs font-medium text-expense hover:bg-expense-muted disabled:opacity-50"
+                >
+                  {t("settings.telegramDisconnect")}
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  disabled={telegramBusy}
+                  onClick={async () => {
+                    setTelegramBusy(true);
+                    try {
+                      const res = await fetch("/api/telegram/link", {
+                        method: "POST",
+                      });
+                      if (res.ok) {
+                        const body = (await res.json()) as { code: string };
+                        setTelegramCode(body.code);
+                      }
+                    } finally {
+                      setTelegramBusy(false);
+                    }
+                  }}
+                  className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-border bg-card px-4 text-xs font-semibold hover:bg-muted disabled:opacity-50"
+                >
+                  <span>{t("settings.telegramGenerateCode")}</span>
+                </button>
+
+                {telegramCode && (
+                  <div className="rounded-xl border border-border bg-card p-3 text-xs">
+                    <p className="font-semibold text-foreground">
+                      {t("settings.telegramCodeLabel")}:{" "}
+                      <span className="font-mono tracking-wider text-primary">
+                        {telegramCode}
+                      </span>
+                    </p>
+                    <p className="mt-1 text-muted-foreground">
+                      {t("settings.telegramCodeInstructions")}
+                    </p>
+                    {telegramBotUsername && (
+                      <a
+                        href={`https://t.me/${telegramBotUsername}?start=${telegramCode}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="mt-2 inline-block font-semibold text-primary underline"
+                      >
+                        t.me/{telegramBotUsername}
+                      </a>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
 
       <section
         id="categories"

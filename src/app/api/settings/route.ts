@@ -2,6 +2,15 @@ import { NextResponse } from "next/server";
 import { requireAuthenticatedApi } from "@/lib/api/auth";
 import { settingsPatchSchema } from "@/lib/validation/phase1";
 
+function sanitizeSettingsRow(row: Record<string, unknown> | null) {
+  if (!row) return null;
+  const { telegram_chat_id, ...rest } = row;
+  return {
+    ...rest,
+    telegram_linked: Boolean(telegram_chat_id),
+  };
+}
+
 export async function GET() {
   const { errorResponse, supabase, user } = await requireAuthenticatedApi();
   if (errorResponse) return errorResponse;
@@ -16,7 +25,9 @@ export async function GET() {
     return NextResponse.json({ error: "Unable to load settings" }, { status: 500 });
   }
 
-  return NextResponse.json({ settings: data });
+  return NextResponse.json({
+    settings: sanitizeSettingsRow(data as Record<string, unknown> | null),
+  });
 }
 
 export async function PATCH(request: Request) {
@@ -56,5 +67,7 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "Unable to save settings" }, { status: 500 });
   }
 
-  return NextResponse.json({ settings: data });
+  return NextResponse.json({
+    settings: sanitizeSettingsRow(data as Record<string, unknown> | null),
+  });
 }

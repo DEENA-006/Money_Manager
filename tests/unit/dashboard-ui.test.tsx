@@ -55,6 +55,7 @@ function makeSettings(): LocalSettings {
     weekly_summary_enabled: false,
     week_start_day: "monday",
     theme: "light",
+    palette: "green",
     text_size: "normal",
     monthly_income: null,
     monthly_savings_goal: null,
@@ -337,32 +338,110 @@ describe("Moneymate Dashboard UI, Empty States, Theme Switcher & Totals Parity",
     });
   });
 
-  it("switches between Green and Gold themes and Light/Dark modes in /settings and persists preferences", async () => {
+  it("loads DB palette on new devices, falls back to localStorage offline, and syncs when back online", async () => {
     const db = getLocalDb();
-    await db.settings.put(makeSettings());
-    await db.categories.bulkPut(makeCategories());
+
+    // 1. New device (empty localStorage) receives palette='gold' from database SSR settings
+    expect(window.localStorage.getItem("mm_palette")).toBeNull();
+    renderWrapped(
+      <DashboardClient
+        userId={USER_ID}
+        userEmail="maya@example.com"
+        displayName="Maya"
+        hasHousehold={false}
+        initialSettings={{ ...makeSettings(), palette: "gold" }}
+        initialTransactions={[]}
+        initialCategories={makeCategories()}
+      />
+    );
+
+    await waitFor(() => {
+      expect(document.documentElement.getAttribute("data-palette")).toBe("gold");
+    });
+    expect(window.localStorage.getItem("mm_palette")).toBe("gold");
+    expect(window.localStorage.getItem("mm_palette_pending")).toBeNull();
+
+    // 2. Offline switch in /settings queues mm_palette_pending in localStorage without network call
+    cleanup();
+    await db.settings.put({ ...makeSettings(), palette: "gold" });
 
     renderWrapped(
       <SettingsClient
         userId={USER_ID}
         userEmail="maya@example.com"
-        initialSettings={makeSettings()}
+        initialSettings={{ ...makeSettings(), palette: "gold" }}
       />
     );
-
-    expect(document.documentElement.getAttribute("data-palette")).toBe("green");
-    expect(document.documentElement.classList.contains("dark")).toBe(false);
-
-    fireEvent.click(screen.getByRole("button", { name: /Gold/i }));
-    await waitFor(() => {
-      expect(document.documentElement.getAttribute("data-palette")).toBe("gold");
-    });
-    expect(window.localStorage.getItem("mm_palette")).toBe("gold");
 
     fireEvent.click(screen.getByRole("button", { name: /Green/i }));
     await waitFor(() => {
       expect(document.documentElement.getAttribute("data-palette")).toBe("green");
     });
     expect(window.localStorage.getItem("mm_palette")).toBe("green");
+    expect(window.localStorage.getItem("mm_palette_pending")).toBe("green");
+
+    // 3. Reconnecting online flushes pending palette via PATCH /api/settings and clears pending flag
+    const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/api/settings")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              settings: { ...makeSettings(), palette: "green" },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          )
+        );
+      }
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            settings: { ...makeSettings(), palette: "green" },
+            categories: [],
+            shortcuts: [],
+            transactions: [],
+            dailyLogs: [],
+            recurringRules: [],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        )
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    Object.defineProperty(window.navigator, "onLine", {
+      configurable: true,
+      value: true,
+    });
+    window.dispatchEvent(new Event("online"));
+
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.some(
+          ([url, init]) =>
+            String(url).includes("/api/settings") &&
+            (init as RequestInit)?.method === "PATCH" &&
+            String((init as RequestInit)?.body).includes('"palette":"green"')
+        )
+      ).toBe(true);
+    });
+    await waitFor(() => {
+      expect(window.localStorage.getItem("mm_palette_pending")).toBeNull();
+    });
+
+    // 4. Switching to Gold while online and saving form includes palette in PATCH /api/settings
+    fireEvent.click(screen.getByRole("button", { name: /Gold/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.some(
+          ([url, init]) =>
+            String(url).includes("/api/settings") &&
+            (init as RequestInit)?.method === "PATCH" &&
+            String((init as RequestInit)?.body).includes('"palette":"gold"')
+        )
+      ).toBe(true);
+    });
   });
 });

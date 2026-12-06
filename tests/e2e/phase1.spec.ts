@@ -115,7 +115,7 @@ test.describe("Green & Gold Dual Theme & Dashboard Mobile/Desktop E2E", () => {
       "/onboarding",
     ]) {
       await page.goto("about:blank");
-      await page.goto(route);
+      await page.goto(route, { waitUntil: "networkidle" });
       const hasOverflow = await page.evaluate(
         () =>
           document.documentElement.scrollWidth > document.documentElement.clientWidth

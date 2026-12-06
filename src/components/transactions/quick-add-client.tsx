@@ -29,6 +29,7 @@ export function QuickAddClient({
       userId={userId}
       userEmail={userEmail}
       timezone={workspace.settings?.timezone ?? initialSettings?.timezone ?? null}
+      serverPalette={workspace.settings?.palette ?? initialSettings?.palette ?? null}
     >
       {workspace.loading ? (
         <div className="flex min-h-48 items-center justify-center rounded-3xl border border-border bg-card p-6">

@@ -8,6 +8,7 @@ import {
 import { APP_CONFIG } from "@/config/app";
 import { ThemeProvider } from "@/components/providers/theme-provider";
 import { I18nProvider } from "@/components/providers/i18n-provider";
+import { PwaRegister } from "@/components/pwa/pwa-register";
 import "./globals.css";
 
 const inter = Inter({
@@ -94,7 +95,10 @@ export default function RootLayout({
       </head>
       <body className="min-h-dvh bg-frame text-foreground antialiased">
         <ThemeProvider initialTheme="light" initialPalette="green">
-          <I18nProvider>{children}</I18nProvider>
+          <I18nProvider>
+            <PwaRegister />
+            {children}
+          </I18nProvider>
         </ThemeProvider>
       </body>
     </html>

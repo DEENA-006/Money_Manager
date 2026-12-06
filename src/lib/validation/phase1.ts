@@ -187,12 +187,59 @@ export const settingsPatchSchema = z.object({
     .optional(),
   reminder_time: z
     .string()
-    .regex(/^\d{2}:\d{2}(?::\d{2})?$/, "validation.invalidTime")
+    .trim()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/, "validation.invalidTime")
     .optional(),
   reminder_enabled: z.boolean().optional(),
   weekly_summary_enabled: z.boolean().optional(),
+  weekly_summary_day: z
+    .enum([
+      "sunday",
+      "monday",
+      "tuesday",
+      "wednesday",
+      "thursday",
+      "friday",
+      "saturday",
+    ])
+    .optional(),
+  weekly_summary_time: z
+    .string()
+    .trim()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/, "validation.invalidTime")
+    .optional(),
+  quiet_hours_start: z
+    .union([
+      z.literal(""),
+      z.null(),
+      z
+        .string()
+        .trim()
+        .regex(/^([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/, "validation.invalidTime"),
+    ])
+    .optional()
+    .transform((v) => {
+      if (v === undefined) return undefined;
+      return v === null || v === "" ? null : v;
+    }),
+  quiet_hours_end: z
+    .union([
+      z.literal(""),
+      z.null(),
+      z
+        .string()
+        .trim()
+        .regex(/^([01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/, "validation.invalidTime"),
+    ])
+    .optional()
+    .transform((v) => {
+      if (v === undefined) return undefined;
+      return v === null || v === "" ? null : v;
+    }),
+  telegram_enabled: z.boolean().optional(),
   week_start_day: z.enum(["sunday", "monday", "saturday"]).optional(),
   theme: z.enum(["light", "dark", "system"]).optional(),
+  palette: z.enum(["green", "gold"]).optional(),
   text_size: z.enum(["normal", "large", "xl"]).optional(),
   monthly_income: optionalNonNegativeMoneySchema,
   monthly_savings_goal: optionalNonNegativeMoneySchema,

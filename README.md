@@ -58,3 +58,49 @@ npm test
 npm run build
 npm run test:e2e
 ```
+
+## Phase 2: PWA, Web Push & Scheduled Reminders
+
+### 1. Supabase Migrations
+
+Apply migrations in order in the Supabase SQL Editor (including Phase 2):
+
+- `supabase/migrations/0004_settings_palette.sql`
+- `supabase/migrations/0005_phase2_pwa_reminders.sql`
+
+### 2. Generate VAPID Keys
+
+Run once locally and store the output in `.env.local` and Vercel Project Environment Variables:
+
+```bash
+npx web-push generate-vapid-keys
+```
+
+Set:
+
+- `NEXT_PUBLIC_VAPID_PUBLIC_KEY` (public key)
+- `VAPID_PRIVATE_KEY` (private key — keep secret, server-only)
+- `VAPID_SUBJECT` (e.g. `mailto:you@example.com`)
+- `CRON_SECRET` (random 32+ char secret for Vercel Cron)
+- `SUPABASE_SERVICE_ROLE_KEY` (needed by `/api/cron/recurring`, `/api/cron/reminders`, and `/api/telegram/webhook`)
+
+### 3. Optional Telegram Fallback
+
+Set `ENABLE_TELEGRAM_REMINDERS=true`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, and `TELEGRAM_WEBHOOK_SECRET`, then register your Telegram bot webhook pointing to:
+`https://<your-domain>/api/telegram/webhook` with `secret_token = TELEGRAM_WEBHOOK_SECRET`.
+
+### 4. Vercel Cron Jobs
+
+`vercel.json` schedules:
+
+- `/api/cron/recurring` (`0 * * * *`)
+- `/api/cron/reminders` (`*/15 * * * *`)
+
+Vercel automatically sends `Authorization: Bearer <CRON_SECRET>` when `CRON_SECRET` is configured in Vercel Environment Variables.
+
+### 5. Local HTTPS Testing (Phones & iOS PWA)
+
+Service workers work on `http://localhost` for desktop testing, while mobile Safari (iOS 16.4+) and Android phone testing require HTTPS:
+
+1. Run `npm run build; npm run start` (service worker caching is designed for production builds), OR expose local HTTPS via `npx next dev --experimental-https` / `ngrok http 3000`.
+2. On iPhone Safari, open `/install`, tap **Share -> Add to Home Screen**, open the app from the Home Screen icon, then go to **Settings -> Push notifications & devices -> Enable notifications**.

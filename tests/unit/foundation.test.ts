@@ -31,6 +31,7 @@ import {
 import {
   positiveMoneySchema,
   recurringRuleCreateSchema,
+  settingsPatchSchema,
   transactionCreateSchema,
 } from "@/lib/validation/phase1";
 import { computeDueOccurrences } from "@/lib/recurring/schedule";
@@ -630,6 +631,10 @@ describe("Duplicate detection and Zod validation", () => {
     expect(mapAuthErrorToKey("Invalid login credentials")).toBe(
       "auth.errors.invalidCredentials"
     );
+
+    expect(settingsPatchSchema.safeParse({ palette: "green" }).success).toBe(true);
+    expect(settingsPatchSchema.safeParse({ palette: "gold" }).success).toBe(true);
+    expect(settingsPatchSchema.safeParse({ palette: "purple" }).success).toBe(false);
   });
 });
 
@@ -785,6 +790,15 @@ describe("Green (Default) & Gold Money WCAG AA contrast matrix and migration RLS
     expect(sql1).toMatch(/amount numeric\(14, 2\)/);
     expect(sql3).toMatch(/idx_transactions_user_tx_date/);
     expect(sql3).toMatch(/idx_transactions_household_tx_date/);
+
+    const sql4 = fs.readFileSync(
+      path.resolve(process.cwd(), "supabase/migrations/0004_settings_palette.sql"),
+      "utf8"
+    );
+    expect(sql4).toMatch(
+      /ADD COLUMN IF NOT EXISTS palette text NOT NULL DEFAULT 'green'/
+    );
+    expect(sql4).toMatch(/CHECK \(palette IN \('green', 'gold'\)\)/);
   });
 });
 

@@ -50,7 +50,17 @@
     "notFoundBody": "The page you requested does not exist or may have moved.",
     "backHome": "Go to Home",
     "offlineBanner": "You are offline. Changes are saved locally and will sync automatically.",
-    "signInRequired": "Please sign in to access your workspace."
+    "signInRequired": "Please sign in to access your workspace.",
+    "clear": "Clear",
+    "weekdays": {
+      "sunday": "Sunday",
+      "monday": "Monday",
+      "tuesday": "Tuesday",
+      "wednesday": "Wednesday",
+      "thursday": "Thursday",
+      "friday": "Friday",
+      "saturday": "Saturday"
+    }
   },
   "sync": {
     "synced": "Synced",
@@ -77,6 +87,7 @@
     "categories": "Categories",
     "recurring": "Recurring",
     "settings": "Settings",
+    "installApp": "Install app",
     "helpSupport": "Help & Support",
     "privacy": "Privacy",
     "more": "More",
@@ -92,6 +103,8 @@
     "notificationsCount": "Notifications ({count})",
     "notificationsEmptyTitle": "All caught up",
     "notificationsEmptyBody": "Upcoming bill reminders and recurring dues will appear here.",
+    "markAllRead": "Mark all read",
+    "notificationSettingsLink": "Reminder & alert settings",
     "userMenuLabel": "Account menu",
     "guestUser": "Guest"
   },
@@ -102,7 +115,9 @@
     "amountMustBePositive": "Amount must be greater than zero.",
     "endDateBeforeStart": "End date must be on or after the start date.",
     "invalidTimezone": "Please select a valid timezone.",
-    "invalidTime": "Please enter a valid time (HH:MM)."
+    "invalidTime": "Please enter a valid time (HH:MM).",
+    "invalidEndpoint": "Invalid push subscription endpoint.",
+    "invalidNotificationTarget": "Please specify a notification or mark all read."
   },
   "auth": {
     "badgePasswordless": "Passwordless",
@@ -345,7 +360,25 @@
     "reassignPrompt": "If entries or rules use this category, pick a replacement category of the same type:",
     "noReplacement": "No replacement (only if unused)",
     "confirmDelete": "Delete category",
-    "deleteError": "Unable to delete category. Choose a replacement if it is in use."
+    "deleteError": "Unable to delete category. Choose a replacement if it is in use.",
+    "scheduleSectionTitle": "Reminder schedule & quiet hours",
+    "weeklySummaryToggle": "Enable weekly spending summary",
+    "weeklySummaryDayLabel": "Summary day",
+    "weeklySummaryTimeLabel": "Summary time",
+    "quietHoursStartLabel": "Quiet hours start",
+    "quietHoursEndLabel": "Quiet hours end",
+    "quietHoursHint": "Optional. When set, reminders and nudges are paused during quiet hours.",
+    "notificationsSectionTitle": "Push notifications & devices",
+    "notificationsSectionSubtitle": "Choose which devices receive daily reminders and weekly summaries.",
+    "telegramTitle": "Telegram reminder fallback",
+    "telegramConnected": "Connected",
+    "telegramNotConnected": "Not linked",
+    "telegramDesc": "Optionally receive your reminders and weekly summary in Telegram.",
+    "telegramToggle": "Send reminders to Telegram",
+    "telegramDisconnect": "Disconnect Telegram",
+    "telegramGenerateCode": "Generate Telegram link code",
+    "telegramCodeLabel": "One-time link code (expires in 15m)",
+    "telegramCodeInstructions": "Send this code to the bot in Telegram to link your account."
   },
   "home": {
     "welcome": "Welcome",
@@ -460,5 +493,74 @@
     "loans": "Loans",
     "others": "Others",
     "salary_income": "Salary/Income"
+  },
+  "installGuide": {
+    "title": "Install Money Manager",
+    "subtitle": "Add the app to your home screen for offline opening and reliable reminders.",
+    "backToSettings": "Back to Settings",
+    "statusInstalledTitle": "Installed on your device",
+    "statusInstalledDesc": "You are using the installed app experience with offline page support.",
+    "statusBrowserTitle": "Install as an app",
+    "statusBrowserDesc": "Add Money Manager to your home screen for one-tap access and offline reload.",
+    "installButton": "Install app",
+    "installedSuccess": "App installation accepted. Look for Money Manager on your home screen.",
+    "installDismissed": "Installation dismissed. You can install anytime from this page or your browser menu.",
+    "installUseBrowserMenu": "Open your browser menu and choose Install app or Add to Home Screen.",
+    "androidTitle": "Android (Chrome / Edge)",
+    "androidSubtitle": "Takes under 10 seconds",
+    "androidStep1": "Open Money Manager in Chrome or Edge on your Android phone.",
+    "androidStep2": "Tap the menu icon (⋮) at the top right, or tap the Install app button above when shown.",
+    "androidStep3": "Tap Install app (or Add to Home screen) to finish.",
+    "iosTitle": "iPhone & iPad (Safari)",
+    "iosSubtitle": "Required on iOS for push notifications",
+    "iosStep1": "Open this page in Safari on your iPhone or iPad.",
+    "iosStep2": "Tap the Share button at the bottom bar, then choose Add to Home Screen.",
+    "iosStep3": "Tap Add, then open Money Manager from your Home Screen icon.",
+    "iosPushNote": "On iPhone & iPad (iOS 16.4+), push notifications only work after installing the app to your Home Screen and opening it from there.",
+    "desktopTitle": "Desktop (Chrome / Edge)",
+    "desktopDesc": "Click the install icon on the right side of the browser address bar and confirm Install.",
+    "offlineTitle": "Works offline too",
+    "offlineDesc": "Visited screens open even when you are completely offline, and any entries you log sync automatically when you reconnect."
+  },
+  "push": {
+    "title": "Browser & phone reminders",
+    "prePromptExplanation": "Enable notifications to receive a gentle daily logging reminder and optional weekly spend summary. We only send alerts during your chosen hours.",
+    "installGuideLink": "Install guide",
+    "iosInstallRequiredTitle": "Install to Home Screen first on iPhone",
+    "iosInstallRequiredBody": "Safari on iOS only allows push notifications when the app is opened from your Home Screen.",
+    "viewInstallSteps": "Open iPhone install steps",
+    "unsupportedHelp": "Push notifications are not supported in this browser. In-app notifications will still appear in the top bell.",
+    "deniedHelp": "Notifications are currently blocked by your browser. Allow notifications in your browser or site settings, then try again.",
+    "notConfiguredHelp": "Push keys (VAPID) are not configured on this server yet. In-app bell alerts still work.",
+    "enableButton": "Enable notifications",
+    "syncThisDeviceButton": "Sync this device",
+    "permissionGranted": "Permission granted",
+    "enabledSuccess": "Reminders enabled for this device.",
+    "enableError": "Could not register this device for push reminders.",
+    "devicesTitle": "Subscribed devices",
+    "devicesEmpty": "No devices subscribed for push reminders yet.",
+    "lastSeenLabel": "Active {date}",
+    "removeDevice": "Remove",
+    "removeDeviceAria": "Remove this device from reminders",
+    "deviceRemoved": "Device removed from reminders."
+  },
+  "reminders": {
+    "dailyTitle": "Quick money check-in",
+    "dailyVariants": {
+      "0": "Take 10 seconds to log today's expenses so your month stays clear.",
+      "1": "Did you spend or earn anything today? Tap to record it cleanly.",
+      "2": "Evening check-in: log today's entries or mark No spending day.",
+      "3": "Keep your streak going — add today's transactions in two taps.",
+      "4": "Small entries add up fast. Record today's spends before you forget."
+    },
+    "nudgeTitle": "Still time to log today",
+    "nudgeVariants": {
+      "0": "No entries recorded today yet. Tap to add one or mark a zero-spend day.",
+      "1": "Quick nudge: nothing logged today yet — keep your money calendar up to date.",
+      "2": "Did today have zero expenses, or something to log? Tap to finish today."
+    },
+    "weeklyTitle": "Your weekly spending summary",
+    "weeklyBody": "This week you spent {amount}. Top category: {category}.",
+    "weeklyZeroBody": "You recorded no expenses this week. Nice calm week!"
   }
 }

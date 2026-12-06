@@ -58,6 +58,7 @@ export function TodayClient({
       userEmail={userEmail}
       displayName={displayName}
       timezone={workspace.settings?.timezone ?? initialSettings?.timezone ?? null}
+      serverPalette={workspace.settings?.palette ?? initialSettings?.palette ?? null}
     >
       <TodayBody userId={userId} hasHousehold={hasHousehold} workspace={workspace} />
     </AppShell>

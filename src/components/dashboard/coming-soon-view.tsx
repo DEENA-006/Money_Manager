@@ -13,6 +13,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { AppShell } from "@/components/layout/app-shell";
+import type { ThemePalette } from "@/components/providers/theme-provider";
 import { useI18n } from "@/components/providers/i18n-provider";
 
 const FEATURE_META = {
@@ -56,12 +57,14 @@ export function ComingSoonView({
   userEmail,
   displayName,
   timezone,
+  serverPalette = null,
 }: {
   feature: ComingSoonFeature;
   userId: string | null;
   userEmail: string | null;
   displayName: string | null;
   timezone: string | null;
+  serverPalette?: ThemePalette | null;
 }) {
   const { t } = useI18n();
   const meta = FEATURE_META[feature] ?? FEATURE_META.budget;
@@ -73,6 +76,7 @@ export function ComingSoonView({
       userEmail={userEmail}
       displayName={displayName}
       timezone={timezone}
+      serverPalette={serverPalette}
     >
       <div className="mx-auto max-w-xl py-8">
         <section className="card-soft-surface rounded-[20px] bg-card p-6 text-center sm:p-8">

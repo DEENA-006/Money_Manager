@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
@@ -14,6 +15,7 @@ import { APP_CONFIG, SUPPORTED_LOCALES, type AppLocale } from "@/config/app";
 import { LOCALE_LABELS } from "@/lib/i18n";
 import { SUPPORTED_CURRENCIES, type NumberFormatMode } from "@/lib/format/currency";
 import { COMMON_TIMEZONES, detectDeviceTimezone } from "@/lib/datetime/timezone";
+import { subscribeBrowserToPush } from "@/lib/push/client-subscribe";
 import { useI18n } from "@/components/providers/i18n-provider";
 import { useWorkspaceData } from "@/lib/offline/use-workspace-data";
 import type { LocalSettings } from "@/lib/offline/db";
@@ -96,13 +98,15 @@ export function OnboardingWizard({
   const handleRequestNotifications = async (checked: boolean) => {
     setNotificationsConsent(checked);
     setReminderEnabled(checked);
-    if (
-      checked &&
-      typeof Notification !== "undefined" &&
-      Notification.permission === "default"
-    ) {
+    if (checked && typeof Notification !== "undefined") {
       try {
-        await Notification.requestPermission();
+        const perm =
+          Notification.permission === "granted"
+            ? "granted"
+            : await Notification.requestPermission();
+        if (perm === "granted") {
+          void subscribeBrowserToPush();
+        }
       } catch {
         // Ignore browser permission rejection
       }
@@ -148,7 +152,12 @@ export function OnboardingWizard({
   }, [timezone]);
 
   return (
-    <AppShell userId={userId} userEmail={userEmail}>
+    <AppShell
+      userId={userId}
+      userEmail={userEmail}
+      timezone={initialSettings?.timezone ?? null}
+      serverPalette={initialSettings?.palette ?? null}
+    >
       <div className="mx-auto max-w-xl space-y-5">
         <div className="space-y-1">
           <p className="text-xs font-semibold uppercase tracking-wider text-primary">
@@ -393,7 +402,7 @@ export function OnboardingWizard({
                   <p className="text-xs text-muted-foreground">
                     {t("onboarding.installAppHint")}
                   </p>
-                  {installPrompt && (
+                  {installPrompt ? (
                     <button
                       type="button"
                       onClick={() => void installPrompt.prompt()}
@@ -401,6 +410,13 @@ export function OnboardingWizard({
                     >
                       {t("onboarding.installAppButton")}
                     </button>
+                  ) : (
+                    <Link
+                      href="/install"
+                      className="mt-2 inline-flex min-h-11 items-center gap-2 rounded-xl border border-border bg-card px-4 text-xs font-semibold hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      {t("push.installGuideLink")}
+                    </Link>
                   )}
                 </div>
               </div>

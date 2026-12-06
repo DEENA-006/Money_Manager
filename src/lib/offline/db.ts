@@ -3,6 +3,7 @@ import type { AppLocale } from "@/config/app";
 import type { NumberFormatMode } from "@/lib/format/currency";
 import type {
   TextSizePreference,
+  ThemePalette,
   ThemePreference,
 } from "@/components/providers/theme-provider";
 
@@ -74,8 +75,16 @@ export interface LocalSettings {
   reminder_time: string;
   reminder_enabled: boolean;
   weekly_summary_enabled: boolean;
+  weekly_summary_day?:
+    "sunday" | "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday";
+  weekly_summary_time?: string;
+  quiet_hours_start?: string | null;
+  quiet_hours_end?: string | null;
+  telegram_enabled?: boolean;
+  telegram_linked?: boolean;
   week_start_day: "sunday" | "monday" | "saturday";
   theme: ThemePreference;
+  palette?: ThemePalette;
   text_size: TextSizePreference;
   monthly_income: string | null;
   monthly_savings_goal: string | null;

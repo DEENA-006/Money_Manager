@@ -34,7 +34,12 @@ export function RecurringClient({
   const workspace = useWorkspaceData(userId, initialSettings);
 
   return (
-    <AppShell userId={userId} userEmail={userEmail}>
+    <AppShell
+      userId={userId}
+      userEmail={userEmail}
+      timezone={workspace.settings?.timezone ?? initialSettings?.timezone ?? null}
+      serverPalette={workspace.settings?.palette ?? initialSettings?.palette ?? null}
+    >
       <RecurringBody workspace={workspace} />
     </AppShell>
   );

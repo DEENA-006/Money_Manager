@@ -46,6 +46,7 @@ export function HistoryClient({
       userEmail={userEmail}
       displayName={displayName}
       timezone={workspace.settings?.timezone ?? initialSettings?.timezone ?? null}
+      serverPalette={workspace.settings?.palette ?? initialSettings?.palette ?? null}
     >
       <HistoryBody
         userId={userId}
@@ -69,7 +70,8 @@ function HistoryBody({
   initialQuery?: string;
 }) {
   const { locale, t } = useI18n();
-  const { isOnline, refreshSyncState } = useSync();
+  const { isOnline, refreshSyncState, syncNow } = useSync();
+  const pendingDeletedIdsRef = React.useRef<Set<string>>(new Set());
 
   const timezone = workspace.settings?.timezone ?? APP_CONFIG.defaultTimezone;
   const currency = workspace.settings?.currency ?? APP_CONFIG.defaultCurrency;
@@ -188,9 +190,10 @@ function HistoryBody({
           transactions: LocalTransaction[];
           hasMore: boolean;
         };
-        setItems((prev) =>
-          replace ? body.transactions : [...prev, ...body.transactions]
+        const visibleRows = body.transactions.filter(
+          (row) => !pendingDeletedIdsRef.current.has(row.id)
         );
+        setItems((prev) => (replace ? visibleRows : [...prev, ...visibleRows]));
         setOffset(nextOffset + body.transactions.length);
         setHasMore(body.hasMore);
       } catch {
@@ -273,16 +276,21 @@ function HistoryBody({
   };
 
   const handleDeleteTx = async (tx: LocalTransaction) => {
+    pendingDeletedIdsRef.current.add(tx.id);
     await updateOrDeleteTransactionOfflineFirst(userId, tx, {
       deleted_at: new Date().toISOString(),
     });
     setItems((prev) => prev.filter((row) => row.id !== tx.id));
     workspace.setTransactions((prev) => prev.filter((row) => row.id !== tx.id));
     await refreshSyncState();
+    if (isOnline) {
+      await syncNow();
+    }
     setToast({ message: t("today.deletedToast"), undoDeleteTx: tx });
   };
 
   const handleUndoDelete = async (tx: LocalTransaction) => {
+    pendingDeletedIdsRef.current.delete(tx.id);
     const { transaction: restored } = await updateOrDeleteTransactionOfflineFirst(
       userId,
       tx,
@@ -293,6 +301,9 @@ function HistoryBody({
     setItems((prev) => [restored, ...prev]);
     workspace.setTransactions((prev) => [restored, ...prev]);
     await refreshSyncState();
+    if (isOnline) {
+      await syncNow();
+    }
     setToast({ message: t("today.restoredToast") });
   };
 
