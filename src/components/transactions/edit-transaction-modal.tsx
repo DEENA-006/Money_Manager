@@ -1,0 +1,261 @@
+"use client";
+
+import * as React from "react";
+import { X } from "lucide-react";
+import type { LocalCategory, LocalTransaction } from "@/lib/offline/db";
+import { resolveCategoryLabel } from "@/lib/categories/defaults";
+import { positiveMoneySchema, isoDateSchema } from "@/lib/validation/phase1";
+import { useI18n } from "@/components/providers/i18n-provider";
+
+interface EditTransactionModalProps {
+  transaction: LocalTransaction;
+  categories: LocalCategory[];
+  hasHousehold: boolean;
+  onClose: () => void;
+  onSave: (
+    tx: LocalTransaction,
+    patch: Partial<
+      Pick<
+        LocalTransaction,
+        | "type"
+        | "amount"
+        | "category_id"
+        | "item"
+        | "note"
+        | "tx_date"
+        | "need_want"
+        | "is_private"
+      >
+    >
+  ) => Promise<void>;
+}
+
+export function EditTransactionModal({
+  transaction,
+  categories,
+  hasHousehold,
+  onClose,
+  onSave,
+}: EditTransactionModalProps) {
+  const { locale, t } = useI18n();
+  const [type, setType] = React.useState<"income" | "expense">(transaction.type);
+  const [amount, setAmount] = React.useState(String(transaction.amount));
+  const [categoryId, setCategoryId] = React.useState<string | null>(
+    transaction.category_id
+  );
+  const [txDate, setTxDate] = React.useState(transaction.tx_date);
+  const [item, setItem] = React.useState(transaction.item ?? "");
+  const [note, setNote] = React.useState(transaction.note ?? "");
+  const [needWant, setNeedWant] = React.useState<"need" | "want" | null>(
+    transaction.need_want
+  );
+  const [isPrivate, setIsPrivate] = React.useState(transaction.is_private);
+  const [saving, setSaving] = React.useState(false);
+  const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
+
+  const typeCategories = categories.filter((c) => c.type === type);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+
+    const parsedAmount = positiveMoneySchema.safeParse(amount);
+    if (!parsedAmount.success) {
+      setErrorMsg(t("validation.invalidAmount"));
+      return;
+    }
+    const parsedDate = isoDateSchema.safeParse(txDate);
+    if (!parsedDate.success) {
+      setErrorMsg(t("validation.invalidDate"));
+      return;
+    }
+
+    setSaving(true);
+    try {
+      await onSave(transaction, {
+        type,
+        amount: parsedAmount.data,
+        category_id: categoryId,
+        tx_date: parsedDate.data,
+        item: item.trim() || null,
+        note: note.trim() || null,
+        need_want: type === "expense" ? needWant : null,
+        is_private: isPrivate,
+      });
+      onClose();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="edit-tx-title"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-3 sm:items-center"
+    >
+      <form
+        onSubmit={handleSubmit}
+        className="w-full max-w-md space-y-3 rounded-3xl border border-border bg-card p-5 shadow-xl"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <h2 id="edit-tx-title" className="text-base font-semibold">
+            {t("today.editEntryTitle")}
+          </h2>
+          <button
+            type="button"
+            aria-label={t("common.cancel")}
+            onClick={onClose}
+            className="flex size-11 cursor-pointer items-center justify-center rounded-xl border border-border hover:bg-muted"
+          >
+            <X className="size-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          {(["expense", "income"] as const).map((opt) => (
+            <button
+              key={opt}
+              type="button"
+              onClick={() => setType(opt)}
+              className={`min-h-11 cursor-pointer rounded-xl text-xs font-semibold ${
+                type === opt
+                  ? "bg-primary text-primary-foreground"
+                  : "border border-border bg-background text-muted-foreground"
+              }`}
+            >
+              {t(`add.${opt}`)}
+            </button>
+          ))}
+        </div>
+
+        <div>
+          <label htmlFor="edit-amount" className="mb-1 block text-xs font-medium">
+            {t("add.amountLabel")}
+          </label>
+          <input
+            id="edit-amount"
+            type="text"
+            inputMode="decimal"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+            className="h-11 w-full rounded-xl border border-input bg-background px-3 font-mono text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          />
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <label htmlFor="edit-cat" className="mb-1 block text-xs font-medium">
+              {t("add.categoryLabel")}
+            </label>
+            <select
+              id="edit-cat"
+              value={categoryId ?? ""}
+              onChange={(e) => setCategoryId(e.target.value || null)}
+              className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {typeCategories.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {resolveCategoryLabel(c, locale)}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="edit-date" className="mb-1 block text-xs font-medium">
+              {t("add.dateLabel")}
+            </label>
+            <input
+              id="edit-date"
+              type="date"
+              value={txDate}
+              onChange={(e) => setTxDate(e.target.value)}
+              className="h-11 w-full rounded-xl border border-input bg-background px-3 font-mono text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label htmlFor="edit-item" className="mb-1 block text-xs font-medium">
+            {t("add.itemLabel")}
+          </label>
+          <input
+            id="edit-item"
+            type="text"
+            value={item}
+            onChange={(e) => setItem(e.target.value)}
+            className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          />
+        </div>
+
+        <div>
+          <label htmlFor="edit-note" className="mb-1 block text-xs font-medium">
+            {t("add.noteLabel")}
+          </label>
+          <input
+            id="edit-note"
+            type="text"
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          />
+        </div>
+
+        {type === "expense" && (
+          <div className="grid grid-cols-2 gap-2">
+            {(["need", "want"] as const).map((tag) => (
+              <button
+                key={tag}
+                type="button"
+                onClick={() => setNeedWant((prev) => (prev === tag ? null : tag))}
+                className={`min-h-11 cursor-pointer rounded-xl border text-xs font-medium ${
+                  needWant === tag
+                    ? "border-primary bg-accent text-accent-foreground"
+                    : "border-border bg-background text-muted-foreground"
+                }`}
+              >
+                {t(`add.${tag}`)}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {hasHousehold && (
+          <label className="flex min-h-11 cursor-pointer items-center gap-2 text-xs font-medium">
+            <input
+              type="checkbox"
+              checked={isPrivate}
+              onChange={(e) => setIsPrivate(e.target.checked)}
+              className="size-4 accent-primary"
+            />
+            <span>{t("add.privateLabel")}</span>
+          </label>
+        )}
+
+        {errorMsg && (
+          <p role="alert" className="text-xs font-medium text-expense">
+            {errorMsg}
+          </p>
+        )}
+
+        <div className="flex gap-2 pt-1">
+          <button
+            type="submit"
+            disabled={saving}
+            className="btn-gold-gradient min-h-11 flex-1 cursor-pointer rounded-xl text-sm font-semibold disabled:opacity-60"
+          >
+            {saving ? t("common.saving") : t("today.saveChanges")}
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-h-11 cursor-pointer rounded-xl border border-border px-4 text-sm font-medium"
+          >
+            {t("common.cancel")}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}

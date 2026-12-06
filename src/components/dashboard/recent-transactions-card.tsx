@@ -1,0 +1,179 @@
+"use client";
+
+import { ArrowDownRight, ArrowUpRight, ReceiptText } from "lucide-react";
+import type { AppLocale } from "@/config/app";
+import { LOCALE_LABELS } from "@/lib/i18n";
+import { formatCurrency, type NumberFormatMode } from "@/lib/format/currency";
+import { resolveCategoryLabel } from "@/lib/categories/defaults";
+import { CategoryIcon } from "@/lib/categories/icons";
+import { formatDateInTimezone } from "@/lib/datetime/timezone";
+import type { LocalCategory, LocalTransaction } from "@/lib/offline/db";
+import { useI18n } from "@/components/providers/i18n-provider";
+import {
+  FullWidthFooterLink,
+  WidgetCard,
+  WidgetError,
+  WidgetSkeleton,
+} from "@/components/dashboard/shared-card-chrome";
+import { cn } from "@/lib/utils";
+
+interface RecentTransactionsCardProps {
+  loading: boolean;
+  error: boolean;
+  transactions: LocalTransaction[];
+  categoryMap: Map<string, LocalCategory>;
+  timezone: string;
+  currency: string;
+  numberFormat: NumberFormatMode;
+  locale: AppLocale;
+  onRetry: () => void;
+  onAddTransaction: () => void;
+}
+
+export function RecentTransactionsCard({
+  loading,
+  error,
+  transactions,
+  categoryMap,
+  timezone,
+  currency,
+  numberFormat,
+  locale,
+  onRetry,
+  onAddTransaction,
+}: RecentTransactionsCardProps) {
+  const { t } = useI18n();
+  const bcp47 = LOCALE_LABELS[locale].bcp47;
+
+  return (
+    <WidgetCard title={t("dashboard.transactionsTitle")}>
+      {loading ? (
+        <WidgetSkeleton rows={3} />
+      ) : error ? (
+        <WidgetError
+          message={t("dashboard.loadErrorBody")}
+          retryLabel={t("common.retry")}
+          onRetry={onRetry}
+        />
+      ) : transactions.length === 0 ? (
+        <div className="flex flex-1 flex-col items-center justify-center rounded-2xl border border-dashed border-border bg-muted/40 px-4 py-6 text-center">
+          <span className="flex size-11 items-center justify-center rounded-full bg-accent text-accent-foreground">
+            <ReceiptText className="size-5" aria-hidden="true" />
+          </span>
+          <p className="mt-3 max-w-xs text-xs text-muted-foreground">
+            {t("dashboard.transactionsEmptyBody")}
+          </p>
+          <button
+            type="button"
+            onClick={onAddTransaction}
+            className="btn-brand-primary mt-3 inline-flex min-h-11 cursor-pointer items-center rounded-xl px-4 text-xs font-semibold"
+          >
+            {t("dashboard.addTransactionCta")}
+          </button>
+          <FullWidthFooterLink
+            href="/history"
+            label={t("dashboard.viewAllTransactions")}
+          />
+        </div>
+      ) : (
+        <div className="flex flex-1 flex-col justify-between">
+          <ul className="divide-y divide-border/70">
+            {transactions.map((tx) => {
+              const cat = tx.category_id ? categoryMap.get(tx.category_id) : undefined;
+              const catLabel = cat
+                ? resolveCategoryLabel(cat, locale)
+                : t("categories.others");
+              const primaryLabel = tx.item?.trim() || catLabel;
+              const isIncome = tx.type === "income";
+              const formattedDate = formatDateInTimezone(
+                tx.tx_at || `${tx.tx_date}T12:00:00.000Z`,
+                timezone,
+                bcp47,
+                { month: "short", day: "numeric", year: "numeric" }
+              );
+              const signedAmount = `${isIncome ? "+" : "-"}${formatCurrency(
+                String(tx.amount),
+                {
+                  currency: tx.currency || currency,
+                  numberFormat,
+                  locale,
+                }
+              )}`;
+
+              return (
+                <li
+                  key={tx.id}
+                  className="flex min-h-14 items-center justify-between gap-3 py-2.5 first:pt-0 last:pb-0"
+                >
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span
+                      className={cn(
+                        "flex size-10 shrink-0 items-center justify-center rounded-full",
+                        isIncome
+                          ? "bg-income-muted text-income"
+                          : "bg-muted text-foreground"
+                      )}
+                    >
+                      <CategoryIcon
+                        name={cat?.icon ?? "circle-ellipsis"}
+                        className="size-4"
+                      />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-foreground">
+                        {primaryLabel}
+                      </p>
+                      <p className="text-[11px] text-muted-foreground tabular-nums">
+                        {formattedDate}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex shrink-0 flex-col items-end gap-1">
+                    <span
+                      className={cn(
+                        "inline-flex items-center gap-0.5 font-mono text-xs font-semibold tabular-nums sm:text-sm",
+                        isIncome ? "text-income" : "text-expense"
+                      )}
+                    >
+                      {isIncome ? (
+                        <ArrowUpRight
+                          className="size-3.5 shrink-0"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <ArrowDownRight
+                          className="size-3.5 shrink-0"
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span>{signedAmount}</span>
+                    </span>
+
+                    {tx.need_want && (
+                      <span
+                        className={cn(
+                          "rounded-full px-2 py-0.5 text-[10px] font-semibold",
+                          tx.need_want === "need"
+                            ? "bg-accent text-accent-foreground"
+                            : "bg-warning-muted text-warning"
+                        )}
+                      >
+                        {t(`add.${tx.need_want}`)}
+                      </span>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+
+          <FullWidthFooterLink
+            href="/history"
+            label={t("dashboard.viewAllTransactions")}
+          />
+        </div>
+      )}
+    </WidgetCard>
+  );
+}
