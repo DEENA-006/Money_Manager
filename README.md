@@ -29,7 +29,7 @@ Configure:
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY` — Supabase anonymous key
 - `NEXT_PUBLIC_APP_URL` — `http://localhost:3000` locally, or your Vercel URL
 - `SUPABASE_SERVICE_ROLE_KEY` — server-only service role key
-- `CRON_SECRET` — server-only bearer token for `/api/cron/recurring`
+- `CRON_SECRET` — server-only bearer token for `/api/cron/recurring` and `/api/cron/reminders`
 
 ### 2. Database Migrations
 
@@ -81,7 +81,7 @@ Set:
 - `NEXT_PUBLIC_VAPID_PUBLIC_KEY` (public key)
 - `VAPID_PRIVATE_KEY` (private key — keep secret, server-only)
 - `VAPID_SUBJECT` (e.g. `mailto:you@example.com`)
-- `CRON_SECRET` (random 32+ char secret for Vercel Cron)
+- `CRON_SECRET` (random 32+ char secret sent as a bearer token by your external cron scheduler)
 - `SUPABASE_SERVICE_ROLE_KEY` (needed by `/api/cron/recurring`, `/api/cron/reminders`, and `/api/telegram/webhook`)
 
 ### 3. Optional Telegram Fallback
@@ -89,14 +89,18 @@ Set:
 Set `ENABLE_TELEGRAM_REMINDERS=true`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, and `TELEGRAM_WEBHOOK_SECRET`, then register your Telegram bot webhook pointing to:
 `https://<your-domain>/api/telegram/webhook` with `secret_token = TELEGRAM_WEBHOOK_SECRET`.
 
-### 4. Vercel Cron Jobs
+### 4. Scheduled Cron Jobs (External Scheduler / cron-job.org)
 
-`vercel.json` schedules:
+Because Vercel's free Hobby plan rejects cron schedules more frequent than once per day, `vercel.json` intentionally omits `"crons"`. Configure an external scheduler such as **cron-job.org** to trigger these routes on schedule:
 
-- `/api/cron/recurring` (`0 * * * *`)
-- `/api/cron/reminders` (`*/15 * * * *`)
+- Reminders: `GET` or `POST` `https://<your-domain>/api/cron/reminders` — every 15 minutes (`*/15 * * * *`)
+- Recurring entries: `GET` or `POST` `https://<your-domain>/api/cron/recurring` — hourly (`0 * * * *`)
 
-Vercel automatically sends `Authorization: Bearer <CRON_SECRET>` when `CRON_SECRET` is configured in Vercel Environment Variables.
+Send the header:
+
+```text
+Authorization: Bearer <CRON_SECRET>
+```
 
 ### 5. Local HTTPS Testing (Phones & iOS PWA)
 
