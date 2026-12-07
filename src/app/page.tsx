@@ -1,10 +1,17 @@
 import { redirect } from "next/navigation";
 import { APP_CONFIG } from "@/config/app";
 import { getLocalDateKeyInTimezone } from "@/lib/datetime/timezone";
-import { shiftMonthKey } from "@/lib/dashboard/aggregations";
 import { getAuthenticatedAppContext } from "@/lib/supabase/server-context";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
-import type { LocalCategory, LocalShortcut, LocalTransaction } from "@/lib/offline/db";
+import { fetchBootstrapServerSummaries } from "@/lib/analytics/server-summary";
+import { fetchPhase4WorkspaceBundle } from "@/lib/decisions/server-data";
+import type { Phase4WorkspaceBundle } from "@/lib/decisions/types";
+import type {
+  LocalCategory,
+  LocalShortcut,
+  LocalSummaryCache,
+  LocalTransaction,
+} from "@/lib/offline/db";
 import { WorkspaceHome } from "@/components/home/workspace-home";
 import { DashboardClient } from "@/components/dashboard/dashboard-client";
 
@@ -21,14 +28,15 @@ export default async function HomePage() {
     const supabase = await createSupabaseServerClient();
     const timezone = ctx.settings?.timezone ?? APP_CONFIG.defaultTimezone;
     const todayDate = getLocalDateKeyInTimezone(new Date(), timezone);
-    const sixMonthStart = `${shiftMonthKey(todayDate.slice(0, 7), -5)}-01`;
 
     let initialCategories: LocalCategory[] = [];
     let initialShortcuts: LocalShortcut[] = [];
     let initialTransactions: LocalTransaction[] = [];
+    let initialSummaries: LocalSummaryCache | null = null;
+    let initialDecisions: Phase4WorkspaceBundle | undefined;
 
     if (supabase) {
-      const [catsRes, scRes, txRes] = await Promise.all([
+      const [catsRes, scRes, txRes, summaries, decisions] = await Promise.all([
         supabase
           .from("categories")
           .select("*")
@@ -40,19 +48,24 @@ export default async function HomePage() {
           .eq("user_id", ctx.userId)
           .is("deleted_at", null)
           .order("sort_order", { ascending: true }),
+        // Recent slice for Recent Transactions & initial client render;
+        // totals come from uncapped SQL summary views via `initialSummaries`.
         supabase
           .from("transactions")
           .select("*")
           .is("deleted_at", null)
-          .gte("tx_date", sixMonthStart)
           .order("tx_date", { ascending: false })
           .order("tx_at", { ascending: false })
-          .limit(500),
+          .limit(200),
+        fetchBootstrapServerSummaries(supabase, ctx.userId, todayDate),
+        fetchPhase4WorkspaceBundle(supabase, ctx.userId),
       ]);
 
       initialCategories = (catsRes.data ?? []) as LocalCategory[];
       initialShortcuts = (scRes.data ?? []) as LocalShortcut[];
       initialTransactions = (txRes.data ?? []) as LocalTransaction[];
+      initialSummaries = summaries;
+      initialDecisions = decisions;
     }
 
     return (
@@ -65,6 +78,8 @@ export default async function HomePage() {
         initialTransactions={initialTransactions}
         initialCategories={initialCategories}
         initialShortcuts={initialShortcuts}
+        initialSummaries={initialSummaries}
+        initialDecisions={initialDecisions}
       />
     );
   }

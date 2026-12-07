@@ -33,12 +33,9 @@ export function QuickActionsGrid({
       </button>
 
       <Link
-        href="/coming-soon?feature=goals"
+        href="/goals"
         className="card-soft-surface relative flex min-h-11 flex-col items-center justify-start gap-2 rounded-[18px] bg-card p-4 text-center transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold text-muted-foreground sm:absolute sm:right-2.5 sm:top-2.5">
-          {t("dashboard.soonTag")}
-        </span>
         <span className="flex size-11 items-center justify-center rounded-full bg-qa-blue-bg text-qa-blue-fg">
           <Target className="size-5" aria-hidden="true" />
         </span>
@@ -51,12 +48,9 @@ export function QuickActionsGrid({
       </Link>
 
       <Link
-        href="/coming-soon?feature=budget"
+        href="/budget"
         className="card-soft-surface relative flex min-h-11 flex-col items-center justify-start gap-2 rounded-[18px] bg-card p-4 text-center transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold text-muted-foreground sm:absolute sm:right-2.5 sm:top-2.5">
-          {t("dashboard.soonTag")}
-        </span>
         <span className="flex size-11 items-center justify-center rounded-full bg-qa-amber-bg text-qa-amber-fg">
           <PieChart className="size-5" aria-hidden="true" />
         </span>
@@ -69,7 +63,7 @@ export function QuickActionsGrid({
       </Link>
 
       <Link
-        href="/coming-soon?feature=balance"
+        href="/balance"
         className="card-soft-surface flex min-h-11 flex-col items-center justify-start gap-2 rounded-[18px] bg-card p-4 text-center transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <span className="flex size-11 items-center justify-center rounded-full bg-qa-purple-bg text-qa-purple-fg">

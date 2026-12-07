@@ -63,10 +63,11 @@ npm run test:e2e
 
 ### 1. Supabase Migrations
 
-Apply migrations in order in the Supabase SQL Editor (including Phase 2):
+Apply migrations in order in the Supabase SQL Editor (including Phase 2 and Phase 3):
 
 - `supabase/migrations/0004_settings_palette.sql`
 - `supabase/migrations/0005_phase2_pwa_reminders.sql`
+- `supabase/migrations/0006_phase3_dashboard_analytics.sql`
 
 ### 2. Generate VAPID Keys
 
@@ -95,6 +96,11 @@ Because Vercel's free Hobby plan rejects cron schedules more frequent than once 
 
 - Reminders: `GET` or `POST` `https://<your-domain>/api/cron/reminders` — every 15 minutes (`*/15 * * * *`)
 - Recurring entries: `GET` or `POST` `https://<your-domain>/api/cron/recurring` — hourly (`0 * * * *`)
+- Due-date & budget alerts: `GET` or `POST` `https://<your-domain>/api/cron/due-reminders` — hourly (`0 * * * *`) or daily in morning (`0 3 * * *`)
+
+And apply Phase 4 migration before triggering `/api/cron/due-reminders`:
+
+- `supabase/migrations/0007_phase4_decision_tools.sql`
 
 Send the header:
 

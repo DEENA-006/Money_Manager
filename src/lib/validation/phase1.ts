@@ -43,7 +43,7 @@ export const optionalNonNegativeMoneySchema = z
     return val;
   });
 
-export const transactionTypeSchema = z.enum(["income", "expense"]);
+export const transactionTypeSchema = z.enum(["income", "expense", "goal_transfer"]);
 export const needWantSchema = z.enum(["need", "want"]);
 export const transactionSourceSchema = z.enum([
   "manual",
@@ -66,6 +66,7 @@ export const transactionCreateSchema = z.object({
   client_tx_id: uuidSchema.optional(),
   household_id: uuidSchema.nullable().optional(),
   category_id: uuidSchema.nullable().optional(),
+  goal_id: uuidSchema.nullable().optional(),
   type: transactionTypeSchema,
   amount: positiveMoneySchema,
   currency: z
@@ -88,6 +89,7 @@ export const transactionCreateSchema = z.object({
 
 export const transactionPatchSchema = z.object({
   category_id: uuidSchema.nullable().optional(),
+  goal_id: uuidSchema.nullable().optional(),
   type: transactionTypeSchema.optional(),
   amount: positiveMoneySchema.optional(),
   item: optionalTrimmedText(200),
@@ -237,6 +239,9 @@ export const settingsPatchSchema = z.object({
       return v === null || v === "" ? null : v;
     }),
   telegram_enabled: z.boolean().optional(),
+  budget_alerts_enabled: z.boolean().optional(),
+  due_reminders_enabled: z.boolean().optional(),
+  due_reminder_days_before: z.array(z.number().int().min(0).max(30)).max(6).optional(),
   week_start_day: z.enum(["sunday", "monday", "saturday"]).optional(),
   theme: z.enum(["light", "dark", "system"]).optional(),
   palette: z.enum(["green", "gold"]).optional(),
@@ -295,6 +300,7 @@ export const syncOperationSchema = z.discriminatedUnion("entity", [
       client_tx_id: uuidSchema,
       household_id: uuidSchema.nullable().optional(),
       category_id: uuidSchema.nullable().optional(),
+      goal_id: uuidSchema.nullable().optional(),
       type: transactionTypeSchema,
       amount: positiveMoneySchema,
       currency: z.string().trim().min(3).max(6).optional(),

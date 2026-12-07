@@ -37,6 +37,8 @@ interface ProfitOverviewCardProps {
   locale: AppLocale;
   onRetry: () => void;
   onAddTransaction: () => void;
+  titleOverride?: string;
+  comparisonLabelOverride?: string;
 }
 
 export function ProfitOverviewCard({
@@ -51,12 +53,14 @@ export function ProfitOverviewCard({
   locale,
   onRetry,
   onAddTransaction,
+  titleOverride,
+  comparisonLabelOverride,
 }: ProfitOverviewCardProps) {
   const { t } = useI18n();
   const gradientId = React.useId().replace(/:/g, "");
 
   return (
-    <WidgetCard title={t("dashboard.profitOverviewTitle")}>
+    <WidgetCard title={titleOverride ?? t("dashboard.profitOverviewTitle")}>
       {loading ? (
         <WidgetSkeleton rows={3} />
       ) : error ? (
@@ -81,7 +85,7 @@ export function ProfitOverviewCard({
             {t("dashboard.addTransactionCta")}
           </button>
           <FullWidthFooterLink
-            href="/coming-soon?feature=analytics"
+            href="/analytics"
             label={t("dashboard.viewFullAnalytics")}
           />
         </div>
@@ -104,7 +108,7 @@ export function ProfitOverviewCard({
                 <span className="text-[11px] text-muted-foreground">
                   {momChange.direction === "none"
                     ? t("dashboard.noPrevMonth")
-                    : t("dashboard.vsLastMonth")}
+                    : (comparisonLabelOverride ?? t("dashboard.vsLastMonth"))}
                 </span>
               </div>
             </div>
@@ -112,11 +116,12 @@ export function ProfitOverviewCard({
             <div
               role="img"
               aria-label={t("dashboard.chartSummaryProfit")}
-              className="mt-3 h-[164px] w-full"
+              className="mt-3 h-[164px] w-full min-w-0"
             >
               <ResponsiveContainer
                 width="100%"
                 height={164}
+                minWidth={0}
                 initialDimension={{ width: 320, height: 164 }}
               >
                 <AreaChart
@@ -220,7 +225,7 @@ export function ProfitOverviewCard({
           </div>
 
           <FullWidthFooterLink
-            href="/coming-soon?feature=analytics"
+            href="/analytics"
             label={t("dashboard.viewFullAnalytics")}
           />
         </div>

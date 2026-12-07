@@ -87,6 +87,7 @@ export default function RootLayout({
       lang="en"
       data-palette="green"
       data-text-size="normal"
+      data-scroll-behavior="smooth"
       suppressHydrationWarning
       className={`${inter.variable} ${playfair.variable} ${notoSansTamil.variable} ${jetbrainsMono.variable}`}
     >

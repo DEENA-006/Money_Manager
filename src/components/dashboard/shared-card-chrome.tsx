@@ -15,11 +15,13 @@ import { cn } from "@/lib/utils";
 
 export function WidgetCard({
   title,
+  subtitle,
   headerRight,
   className,
   children,
 }: {
   title: string;
+  subtitle?: string;
   headerRight?: React.ReactNode;
   className?: string;
   children: React.ReactNode;
@@ -28,14 +30,21 @@ export function WidgetCard({
     <section
       aria-label={title}
       className={cn(
-        "card-soft-surface flex flex-col justify-between rounded-[18px] bg-card p-5 text-card-foreground sm:p-6",
+        "card-soft-surface flex h-full w-full min-w-0 flex-col justify-between rounded-[18px] bg-card p-5 text-card-foreground sm:p-6",
         className
       )}
     >
-      <div className="mb-3 flex items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold text-foreground sm:text-[15px]">
-          {title}
-        </h2>
+      <div className="mb-3 flex min-w-0 items-start justify-between gap-2">
+        <div className="min-w-0 flex-1">
+          <h2 className="break-words text-sm font-semibold leading-snug text-foreground sm:text-[15px]">
+            {title}
+          </h2>
+          {subtitle && (
+            <p className="mt-0.5 break-words text-xs leading-snug text-muted-foreground">
+              {subtitle}
+            </p>
+          )}
+        </div>
         {headerRight}
       </div>
       {children}

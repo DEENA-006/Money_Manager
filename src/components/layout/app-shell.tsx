@@ -17,6 +17,7 @@ import {
   HelpCircle,
   History,
   Home,
+  Landmark,
   LayoutDashboard,
   LayoutGrid,
   LogIn,
@@ -83,7 +84,13 @@ const emptySubscribe = () => () => {};
 
 interface AppNotificationItem {
   id: string;
-  type: "reminder" | "nudge" | "weekly_summary" | "system";
+  type:
+    | "reminder"
+    | "nudge"
+    | "weekly_summary"
+    | "budget_alert"
+    | "due_reminder"
+    | "system";
   title: string;
   body: string;
   link: string | null;
@@ -528,31 +535,38 @@ function AppShellInner({
         },
         {
           id: "budget",
-          href: "/coming-soon?feature=budget",
+          href: "/budget",
           label: t("nav.budget"),
           icon: PieChart,
-          match: (p, f) => p.startsWith("/coming-soon") && f === "budget",
+          match: (p) => p.startsWith("/budget"),
         },
         {
           id: "goals",
-          href: "/coming-soon?feature=goals",
+          href: "/goals",
           label: t("nav.goals"),
           icon: Target,
-          match: (p, f) => p.startsWith("/coming-soon") && f === "goals",
+          match: (p) => p.startsWith("/goals"),
         },
         {
           id: "balance",
-          href: "/coming-soon?feature=balance",
+          href: "/balance",
           label: t("nav.balance"),
           icon: Wallet,
-          match: (p, f) => p.startsWith("/coming-soon") && f === "balance",
+          match: (p) => p.startsWith("/balance"),
+        },
+        {
+          id: "dues",
+          href: "/dues",
+          label: t("nav.dues"),
+          icon: Landmark,
+          match: (p) => p.startsWith("/dues"),
         },
         {
           id: "analytics",
-          href: "/coming-soon?feature=analytics",
+          href: "/analytics",
           label: t("nav.analytics"),
           icon: BarChart3,
-          match: (p, f) => p.startsWith("/coming-soon") && f === "analytics",
+          match: (p) => p.startsWith("/analytics"),
         },
         {
           id: "calendar",

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireAuthenticatedApi } from "@/lib/api/auth";
 import { syncBatchSchema } from "@/lib/validation/phase1";
 import { localDateTimeToUtcIso } from "@/lib/datetime/timezone";
+import { evaluateUserBudgetAlerts } from "@/lib/decisions/due-reminders";
 import { APP_CONFIG } from "@/config/app";
 
 export async function POST(request: Request) {
@@ -89,6 +90,7 @@ export async function POST(request: Request) {
         .update({
           household_id: op.payload.household_id ?? null,
           category_id: op.payload.category_id ?? null,
+          ...(op.payload.goal_id ? { goal_id: op.payload.goal_id } : {}),
           type: op.payload.type,
           amount: op.payload.amount,
           currency: op.payload.currency ?? defaultCurrency,
@@ -124,6 +126,7 @@ export async function POST(request: Request) {
         user_id: user.id,
         household_id: op.payload.household_id ?? null,
         category_id: op.payload.category_id ?? null,
+        ...(op.payload.goal_id ? { goal_id: op.payload.goal_id } : {}),
         type: op.payload.type,
         amount: op.payload.amount,
         currency: op.payload.currency ?? defaultCurrency,
@@ -149,6 +152,10 @@ export async function POST(request: Request) {
       appliedTransactions.push(inserted);
       syncedRecordKeys.push(`${op.entity}:${op.record_id}`);
     }
+  }
+
+  if (appliedTransactions.some((tx) => tx.type === "expense")) {
+    await evaluateUserBudgetAlerts(supabase, user.id, new Date()).catch(() => {});
   }
 
   return NextResponse.json({

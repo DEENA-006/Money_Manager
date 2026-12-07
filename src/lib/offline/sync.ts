@@ -47,7 +47,8 @@ export interface CreateTxOfflineInput {
   user_id: string;
   household_id?: string | null;
   category_id?: string | null;
-  type: "income" | "expense";
+  goal_id?: string | null;
+  type: "income" | "expense" | "goal_transfer";
   amount: string;
   currency: string;
   timezone: string;
@@ -82,6 +83,7 @@ export async function saveTransactionOfflineFirst(
     user_id: input.user_id,
     household_id: input.household_id ?? null,
     category_id: input.category_id ?? null,
+    goal_id: input.goal_id ?? null,
     type: input.type,
     amount: input.amount,
     currency: input.currency,

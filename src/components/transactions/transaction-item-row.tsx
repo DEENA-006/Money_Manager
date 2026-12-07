@@ -3,6 +3,7 @@
 import * as React from "react";
 import {
   ArrowDownRight,
+  ArrowRightLeft,
   ArrowUpRight,
   Copy,
   Lock,
@@ -51,6 +52,7 @@ export function TransactionItemRow({
     numberFormat,
     locale,
   });
+  const isGoalTransfer = transaction.type === "goal_transfer";
 
   return (
     <li className="flex flex-col gap-2.5 p-3.5 sm:flex-row sm:items-center sm:justify-between">
@@ -69,6 +71,11 @@ export function TransactionItemRow({
         <div className="min-w-0 flex-1 space-y-0.5">
           <div className="flex flex-wrap items-center gap-1.5">
             <p className="truncate text-sm font-semibold">{title}</p>
+            {isGoalTransfer && (
+              <span className="rounded-full bg-accent px-2 py-0.5 text-[11px] font-medium text-accent-foreground">
+                {t("decisions.goalTransferBadge")}
+              </span>
+            )}
             {transaction.need_want && (
               <span className="rounded-full border border-border px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
                 {t(`add.${transaction.need_want}`)}
@@ -99,16 +106,22 @@ export function TransactionItemRow({
         <span
           className={cn(
             "inline-flex items-center gap-1 font-mono text-sm font-semibold tabular-nums",
-            transaction.type === "income" ? "text-income" : "text-expense"
+            transaction.type === "income"
+              ? "text-income"
+              : isGoalTransfer
+                ? "text-primary"
+                : "text-expense"
           )}
         >
           {transaction.type === "income" ? (
             <ArrowUpRight className="size-3.5 shrink-0" aria-hidden="true" />
+          ) : isGoalTransfer ? (
+            <ArrowRightLeft className="size-3.5 shrink-0" aria-hidden="true" />
           ) : (
             <ArrowDownRight className="size-3.5 shrink-0" aria-hidden="true" />
           )}
           <span>
-            {transaction.type === "income" ? "+" : "-"}
+            {transaction.type === "income" ? "+" : isGoalTransfer ? "" : "-"}
             {formattedAmount}
           </span>
         </span>

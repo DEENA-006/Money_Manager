@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import { getAuthenticatedAppContext } from "@/lib/supabase/server-context";
 import {
   ComingSoonView,
@@ -10,7 +11,6 @@ const ALLOWED_FEATURES: readonly ComingSoonFeature[] = [
   "budget",
   "goals",
   "balance",
-  "analytics",
   "reports",
   "support",
 ];
@@ -20,10 +20,21 @@ export default async function ComingSoonPage({
 }: {
   searchParams: Promise<{ feature?: string }>;
 }) {
-  const [{ feature }, ctx] = await Promise.all([
-    searchParams,
-    getAuthenticatedAppContext(),
-  ]);
+  const { feature } = await searchParams;
+  if (feature === "analytics") {
+    redirect("/analytics");
+  }
+  if (feature === "budget") {
+    redirect("/budget");
+  }
+  if (feature === "goals") {
+    redirect("/goals");
+  }
+  if (feature === "balance") {
+    redirect("/balance");
+  }
+
+  const ctx = await getAuthenticatedAppContext();
 
   const resolved: ComingSoonFeature =
     feature && ALLOWED_FEATURES.includes(feature as ComingSoonFeature)

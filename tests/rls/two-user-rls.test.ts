@@ -112,10 +112,23 @@ describe("Two-user PostgreSQL Row Level Security verification (Phase 1 Core Logg
       path.resolve(process.cwd(), "supabase/migrations/0005_phase2_pwa_reminders.sql"),
       "utf8"
     );
+    const sql6 = fs.readFileSync(
+      path.resolve(
+        process.cwd(),
+        "supabase/migrations/0006_phase3_dashboard_analytics.sql"
+      ),
+      "utf8"
+    );
+    const sql7 = fs.readFileSync(
+      path.resolve(process.cwd(), "supabase/migrations/0007_phase4_decision_tools.sql"),
+      "utf8"
+    );
     await db.exec(sql1);
     await db.exec(sql3);
     await db.exec(sql4);
     await db.exec(sql5);
+    await db.exec(sql6);
+    await db.exec(sql7);
 
     await db.query(
       "INSERT INTO auth.users (id, email) VALUES ($1, $2), ($3, $4), ($5, $6)",
@@ -500,5 +513,337 @@ describe("Two-user PostgreSQL Row Level Security verification (Phase 1 Core Logg
       )
     );
     expect(updatedSettings.rows[0].weekly_summary_day).toBe("friday");
+  });
+
+  it("groups timezone midnight boundaries, week_start_day, household is_private exclusion, and >1,000 transactions identically across Phase 3 SQL views & functions", async () => {
+    const USER_D = {
+      id: "44444444-4444-4444-8444-444444444444",
+      email: "userd@example.test",
+    };
+    const USER_E = {
+      id: "55555555-5555-4555-8555-555555555555",
+      email: "usere@example.test",
+    };
+    await db.query("INSERT INTO auth.users (id, email) VALUES ($1, $2), ($3, $4)", [
+      USER_D.id,
+      USER_D.email,
+      USER_E.id,
+      USER_E.email,
+    ]);
+
+    const dCats = await asUser(USER_D, (run) =>
+      run("SELECT id, system_key FROM public.categories")
+    );
+    const foodId = dCats.rows.find((c) => c.system_key === "food")!.id as string;
+    const salaryId = dCats.rows.find((c) => c.system_key === "salary_income")!
+      .id as string;
+
+    // 1. Timezone midnight boundary tests:
+    // 2026-11-30T18:29:59Z -> 2026-11-30 23:59:59 IST (Monday, Nov 2026)
+    // 2026-11-30T18:30:01Z -> 2026-12-01 00:00:01 IST (Tuesday, Dec 2026)
+    // 2026-12-06T18:29:59Z -> 2026-12-06 23:59:59 IST (Sunday)
+    // 2026-12-06T18:30:01Z -> 2026-12-07 00:00:01 IST (Monday)
+    await asUser(USER_D, (run) =>
+      run(
+        `INSERT INTO public.transactions (user_id, category_id, type, amount, currency, item, tx_date, tx_at, need_want)
+         VALUES
+           ($1, $2, 'expense', 100.00, 'INR', 'Before IST Month End', '2026-11-30', '2026-11-30T18:29:59Z', 'need'),
+           ($1, $2, 'expense', 250.00, 'INR', 'After IST Month Start', '2026-12-01', '2026-11-30T18:30:01Z', 'want'),
+           ($1, $2, 'expense', 300.00, 'INR', 'Before IST Sunday End', '2026-12-06', '2026-12-06T18:29:59Z', 'need'),
+           ($1, $2, 'expense', 400.00, 'INR', 'After IST Monday Start', '2026-12-07', '2026-12-06T18:30:01Z', 'want')`,
+        [USER_D.id, foodId]
+      )
+    );
+
+    // Asia/Kolkata + monday week start:
+    // Week 2026-11-30..2026-12-06 contains Nov 30 (100), Dec 1 (250), Dec 6 (300) = 650.00
+    // Week 2026-12-07..2026-12-13 contains Dec 7 (400) = 400.00
+    const istWeeklyMonday = await asUser(USER_D, (run) =>
+      run(
+        "SELECT week_start::text, total_out::text, count FROM public.vw_weekly_summary ORDER BY week_start"
+      )
+    );
+    expect(istWeeklyMonday.rows).toEqual([
+      { week_start: "2026-11-30", total_out: "650.00", count: 3 },
+      { week_start: "2026-12-07", total_out: "400.00", count: 1 },
+    ]);
+
+    const istMonthly = await asUser(USER_D, (run) =>
+      run(
+        "SELECT month_key, total_out::text, count FROM public.vw_monthly_summary ORDER BY month_key"
+      )
+    );
+    expect(istMonthly.rows).toEqual([
+      { month_key: "2026-11", total_out: "100.00", count: 1 },
+      { month_key: "2026-12", total_out: "950.00", count: 3 },
+    ]);
+
+    // Switch USER_D week_start_day -> 'sunday' -> Dec 6 (Sunday) moves to week starting 2026-12-06!
+    await asUser(USER_D, (run) =>
+      run("UPDATE public.settings SET week_start_day = 'sunday' WHERE user_id = $1", [
+        USER_D.id,
+      ])
+    );
+    const istWeeklySunday = await asUser(USER_D, (run) =>
+      run(
+        "SELECT week_start::text, total_out::text, count FROM public.vw_weekly_summary ORDER BY week_start"
+      )
+    );
+    expect(istWeeklySunday.rows).toEqual([
+      { week_start: "2026-11-29", total_out: "350.00", count: 2 },
+      { week_start: "2026-12-06", total_out: "700.00", count: 2 },
+    ]);
+
+    // Switch USER_D timezone -> 'America/New_York' -> ALL 4 UTC timestamps fall in Nov/Dec EST differently!
+    await asUser(USER_D, (run) =>
+      run(
+        "UPDATE public.settings SET timezone = 'America/New_York', week_start_day = 'monday' WHERE user_id = $1",
+        [USER_D.id]
+      )
+    );
+    const estDaily = await asUser(USER_D, (run) =>
+      run(
+        "SELECT period_date::text, total_out::text, count FROM public.vw_daily_summary ORDER BY period_date"
+      )
+    );
+    // 2026-11-30 18:29:59Z & 18:30:01Z = 13:29 & 13:30 EST -> both 2026-11-30 (350.00)
+    // 2026-12-06 18:29:59Z & 18:30:01Z = 13:29 & 13:30 EST -> both 2026-12-06 (700.00)
+    expect(estDaily.rows).toEqual([
+      { period_date: "2026-11-30", total_out: "350.00", count: 2 },
+      { period_date: "2026-12-06", total_out: "700.00", count: 2 },
+    ]);
+
+    // Restore Asia/Kolkata + monday
+    await asUser(USER_D, (run) =>
+      run(
+        "UPDATE public.settings SET timezone = 'Asia/Kolkata', week_start_day = 'monday' WHERE user_id = $1",
+        [USER_D.id]
+      )
+    );
+
+    // 2. Household privacy in Phase 3 SQL views: private entries of USER_D never appear to USER_E
+    const hhRes = await asUser(USER_D, (run) =>
+      run(
+        "INSERT INTO public.households (user_id, name, currency) VALUES ($1, 'Shared Villa', 'INR') RETURNING id",
+        [USER_D.id]
+      )
+    );
+    const hhId = hhRes.rows[0].id as string;
+    const inv = await asUser(USER_D, (run) =>
+      run(
+        `INSERT INTO public.household_invitations (household_id, user_id, invited_email, role, token_hash)
+         VALUES ($1, $2, $3, 'member', 'tok-de') RETURNING id`,
+        [hhId, USER_D.id, USER_E.email]
+      )
+    );
+    await asUser(USER_E, (run) =>
+      run("SELECT public.accept_household_invitation($1)", [inv.rows[0].id])
+    );
+
+    await asUser(USER_D, (run) =>
+      run(
+        `INSERT INTO public.transactions (user_id, household_id, category_id, type, amount, currency, item, tx_date, tx_at, is_private)
+         VALUES
+           ($1, $2, $3, 'expense', 777.00, 'INR', 'Shared WiFi', '2026-06-15', '2026-06-15T12:00:00+05:30', false),
+           ($1, $2, $3, 'expense', 8888.00, 'INR', 'Secret Gift', '2026-06-15', '2026-06-15T12:00:00+05:30', true)`,
+        [USER_D.id, hhId, foodId]
+      )
+    );
+
+    const eDaily = await asUser(USER_E, (run) =>
+      run(
+        "SELECT total_out::text, count FROM public.vw_daily_summary WHERE period_date = '2026-06-15'"
+      )
+    );
+    expect(eDaily.rows).toEqual([{ total_out: "777.00", count: 1 }]);
+
+    const ePeriod = await asUser(USER_E, (run) =>
+      run(
+        "SELECT total_out::text, count FROM public.fn_period_summary('2026-06-01', '2026-06-30')"
+      )
+    );
+    expect(ePeriod.rows).toEqual([{ total_out: "777.00", count: 1 }]);
+
+    // 3. Seed > 1,000 transactions (1,250 rows!) and verify exact parity across views & functions
+    // Insert 1,250 rows in 2025-01-01..2025-09-30 (clean unused window for USER_D)
+    // Every 5th row = income 100.00; others = expense 25.50 (need/want alternating)
+    // Wait: let's insert 1,250 rows + 10 soft-deleted rows (deleted_at IS NOT NULL)
+    await asUser(USER_D, (run) =>
+      run(
+        `INSERT INTO public.transactions (user_id, category_id, type, amount, currency, item, tx_date, tx_at, need_want, source)
+         SELECT
+           $1::uuid,
+           CASE WHEN i % 5 = 0 THEN $2::uuid ELSE $3::uuid END,
+           CASE WHEN i % 5 = 0 THEN 'income' ELSE 'expense' END,
+           CASE WHEN i % 5 = 0 THEN 100.00 ELSE 25.50 END,
+           'INR',
+           'Seed #' || i,
+           ('2025-01-01'::date + (i % 240)),
+           (('2025-01-01'::date + (i % 240))::text || ' 12:00:00 Asia/Kolkata')::timestamptz,
+           CASE WHEN i % 5 = 0 THEN NULL WHEN i % 2 = 0 THEN 'need' ELSE 'want' END,
+           'import'
+         FROM generate_series(1, 1250) AS s(i)`,
+        [USER_D.id, salaryId, foodId]
+      )
+    );
+
+    // 250 incomes * 100.00 = 25,000.00; 1,000 expenses * 25.50 = 25,500.00; net = -500.00; count = 1,250
+    const fnRes = await asUser(USER_D, (run) =>
+      run(
+        "SELECT total_in::text, total_out::text, balance::text, count FROM public.fn_period_summary('2025-01-01', '2025-12-31')"
+      )
+    );
+    expect(fnRes.rows[0]).toEqual({
+      total_in: "25000.00",
+      total_out: "25500.00",
+      balance: "-500.00",
+      count: 1250,
+    });
+
+    const histRes = await asUser(USER_D, (run) =>
+      run(
+        "SELECT total_in::text, total_out::text, balance::text, count FROM public.fn_history_summary('2025-01-01', '2025-12-31', NULL, NULL, NULL, NULL)"
+      )
+    );
+    expect(histRes.rows[0]).toEqual(fnRes.rows[0]);
+
+    const monthlySum = await asUser(USER_D, (run) =>
+      run(
+        `SELECT
+           coalesce(sum(total_in), 0)::numeric(14,2)::text AS total_in,
+           coalesce(sum(total_out), 0)::numeric(14,2)::text AS total_out,
+           coalesce(sum(balance), 0)::numeric(14,2)::text AS balance,
+           coalesce(sum(count), 0)::int AS count
+         FROM public.vw_monthly_summary
+         WHERE month_key LIKE '2025-%'`
+      )
+    );
+    expect(monthlySum.rows[0]).toEqual(fnRes.rows[0]);
+
+    const catMonthlySum = await asUser(USER_D, (run) =>
+      run(
+        `SELECT
+           coalesce(sum(total_in), 0)::numeric(14,2)::text AS total_in,
+           coalesce(sum(total_out), 0)::numeric(14,2)::text AS total_out,
+           coalesce(sum(balance), 0)::numeric(14,2)::text AS balance,
+           coalesce(sum(count), 0)::int AS count
+         FROM public.vw_category_monthly
+         WHERE month_key LIKE '2025-%'`
+      )
+    );
+    expect(catMonthlySum.rows[0]).toEqual(fnRes.rows[0]);
+
+    const dailySum = await asUser(USER_D, (run) =>
+      run(
+        `SELECT
+           coalesce(sum(total_in), 0)::numeric(14,2)::text AS total_in,
+           coalesce(sum(total_out), 0)::numeric(14,2)::text AS total_out,
+           coalesce(sum(balance), 0)::numeric(14,2)::text AS balance,
+           coalesce(sum(count), 0)::int AS count
+         FROM public.vw_daily_summary
+         WHERE period_date BETWEEN '2025-01-01' AND '2025-12-31'`
+      )
+    );
+    expect(dailySum.rows[0]).toEqual(fnRes.rows[0]);
+  });
+
+  it("isolates Phase 4 tables (budgets, goals, planned_expenses, loans, loan_rate_changes, bills_dues, alert_dispatch_log) per user and excludes goal_transfer from expense totals", async () => {
+    const beforeOut = await asUser(USER_A, (run) =>
+      run(
+        "SELECT coalesce(total_out, 0)::numeric(14,2)::text AS total_out FROM public.vw_monthly_summary WHERE month_key = '2026-12'"
+      )
+    );
+    const baselineOut = beforeOut.rows[0]?.total_out ?? "0.00";
+
+    // User A creates budget, goal, goal_transfer tx, planned expense, loan + rate change, bill, alert log
+    const aGoalId = await asUser(USER_A, async (run) => {
+      const { rows: bRows } = await run(
+        `INSERT INTO public.budgets (user_id, amount, period)
+         VALUES ($1, 15000.00, 'monthly') RETURNING id`,
+        [USER_A.id]
+      );
+      expect(bRows).toHaveLength(1);
+
+      const { rows: gRows } = await run(
+        `INSERT INTO public.savings_goals (user_id, name, goal_type, target_amount, current_amount)
+         VALUES ($1, 'Emergency Reserve', 'emergency_fund', 100000.00, 10000.00) RETURNING id`,
+        [USER_A.id]
+      );
+      const goalId = String(gRows[0]!.id);
+
+      await run(
+        `INSERT INTO public.transactions (user_id, goal_id, type, amount, currency, item, tx_date, tx_at)
+         VALUES ($1, $2, 'goal_transfer', 25000.00, 'INR', 'Emergency transfer', '2026-12-07', '2026-12-07T06:00:00Z')`,
+        [USER_A.id, goalId]
+      );
+      await run(
+        `INSERT INTO public.planned_expenses (user_id, name, amount, planned_date)
+         VALUES ($1, 'Pongal Trip', 8000.00, '2026-12-20')`,
+        [USER_A.id]
+      );
+      const { rows: lRows } = await run(
+        `INSERT INTO public.loans (user_id, name, loan_type, lender, principal_amount, annual_interest_rate)
+         VALUES ($1, 'Bike Loan', 'bank', 'SBI', 50000.00, 9.5) RETURNING id`,
+        [USER_A.id]
+      );
+      const loanId = String(lRows[0]!.id);
+      await run(
+        `INSERT INTO public.loan_rate_changes (loan_id, user_id, previous_rate, new_rate, effective_date)
+         VALUES ($1, $2, 9.5, 9.0, '2026-12-07')`,
+        [loanId, USER_A.id]
+      );
+      await run(
+        `INSERT INTO public.bills_dues (user_id, name, amount, due_date, repeat_rule)
+         VALUES ($1, 'EB Bill', 950.00, '2026-12-10', 'monthly')`,
+        [USER_A.id]
+      );
+      await run(
+        `INSERT INTO public.alert_dispatch_log (user_id, alert_key, local_date)
+         VALUES ($1, 'due:test:1', '2026-12-07')`,
+        [USER_A.id]
+      );
+      return goalId;
+    });
+
+    // User A's December expense total does NOT include the ₹25,000 goal_transfer!
+    const aMonthOut = await asUser(USER_A, (run) =>
+      run(
+        "SELECT total_out::text FROM public.vw_monthly_summary WHERE month_key = '2026-12'"
+      )
+    );
+    expect(aMonthOut.rows[0]?.total_out).toBe(baselineOut);
+
+    // User B cannot see or mutate ANY of User A's Phase 4 rows
+    await asUser(USER_B, async (run) => {
+      for (const tbl of [
+        "budgets",
+        "savings_goals",
+        "planned_expenses",
+        "loans",
+        "loan_rate_changes",
+        "bills_dues",
+        "alert_dispatch_log",
+      ]) {
+        const { rows } = await run(`SELECT id FROM public.${tbl}`);
+        expect(rows, `User B saw ${tbl}`).toHaveLength(0);
+      }
+
+      const upd = await run(
+        `UPDATE public.savings_goals SET current_amount = 999999.00 WHERE id = $1 RETURNING id`,
+        [aGoalId]
+      );
+      expect(upd.rows).toHaveLength(0);
+    });
+
+    // Separate transaction block for statement that raises RLS violation
+    await expect(
+      asUser(USER_B, (run) =>
+        run(
+          `INSERT INTO public.planned_expenses (user_id, name, amount, planned_date)
+           VALUES ($1, 'Spoof', 100.00, '2026-12-12')`,
+          [USER_A.id]
+        )
+      )
+    ).rejects.toThrow();
   });
 });

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireAuthenticatedApi } from "@/lib/api/auth";
 import { transactionPatchSchema, uuidSchema } from "@/lib/validation/phase1";
 import { localDateTimeToUtcIso } from "@/lib/datetime/timezone";
+import { evaluateUserBudgetAlerts } from "@/lib/decisions/due-reminders";
 import { APP_CONFIG } from "@/config/app";
 
 export async function PATCH(
@@ -53,7 +54,11 @@ export async function PATCH(
     });
   }
 
-  const updates: Record<string, unknown> = { ...parsed.data };
+  const { goal_id, ...rest } = parsed.data;
+  const updates: Record<string, unknown> = {
+    ...rest,
+    ...(goal_id ? { goal_id } : {}),
+  };
   if (parsed.data.tx_date && !parsed.data.tx_at) {
     const { data: userSettings } = await supabase
       .from("settings")
@@ -66,7 +71,7 @@ export async function PATCH(
       userSettings?.timezone ?? APP_CONFIG.defaultTimezone
     );
   }
-  if (parsed.data.type === "income") {
+  if (parsed.data.type && parsed.data.type !== "expense") {
     updates.need_want = null;
   }
   updates.updated_at = parsed.data.updated_at ?? new Date().toISOString();
@@ -84,6 +89,10 @@ export async function PATCH(
       { error: "Unable to update transaction" },
       { status: 500 }
     );
+  }
+
+  if (updated.type === "expense") {
+    await evaluateUserBudgetAlerts(supabase, user.id, new Date()).catch(() => {});
   }
 
   return NextResponse.json({ transaction: updated });

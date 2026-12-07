@@ -102,11 +102,13 @@ test.describe("Green & Gold Dual Theme & Dashboard Mobile/Desktop E2E", () => {
   }) => {
     for (const route of [
       "/privacy",
-      "/coming-soon?feature=budget",
-      "/coming-soon?feature=goals",
-      "/coming-soon?feature=analytics",
+      "/budget",
+      "/goals",
+      "/balance",
+      "/dues",
       "/coming-soon?feature=reports",
       "/coming-soon?feature=support",
+      "/analytics",
       "/add",
       "/today",
       "/history",

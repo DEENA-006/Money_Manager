@@ -7,10 +7,19 @@ import {
   type LocalDailyLog,
   type LocalSettings,
   type LocalShortcut,
+  type LocalSummaryCache,
   type LocalTransaction,
 } from "@/lib/offline/db";
 import { syncPaletteFromServer } from "@/lib/offline/palette-sync";
 import type { RecurringRuleRow } from "@/lib/recurring/processor";
+import type {
+  BillDueRecord,
+  BudgetRecord,
+  LoanRecord,
+  Phase4WorkspaceBundle,
+  PlannedExpenseRecord,
+  SavingsGoalRecord,
+} from "@/lib/decisions/types";
 
 export interface WorkspaceSnapshot {
   loading: boolean;
@@ -21,6 +30,13 @@ export interface WorkspaceSnapshot {
   transactions: LocalTransaction[];
   dailyLogs: LocalDailyLog[];
   recurringRules: RecurringRuleRow[];
+  summaries: LocalSummaryCache | null;
+  budgets: BudgetRecord[];
+  goals: SavingsGoalRecord[];
+  plannedExpenses: PlannedExpenseRecord[];
+  loans: LoanRecord[];
+  billsDues: BillDueRecord[];
+  pendingTransactionCount: number;
   reload: () => Promise<void>;
   setCategories: React.Dispatch<React.SetStateAction<LocalCategory[]>>;
   setShortcuts: React.Dispatch<React.SetStateAction<LocalShortcut[]>>;
@@ -28,11 +44,19 @@ export interface WorkspaceSnapshot {
   setDailyLogs: React.Dispatch<React.SetStateAction<LocalDailyLog[]>>;
   setRecurringRules: React.Dispatch<React.SetStateAction<RecurringRuleRow[]>>;
   setSettings: React.Dispatch<React.SetStateAction<LocalSettings | null>>;
+  setSummaries: React.Dispatch<React.SetStateAction<LocalSummaryCache | null>>;
+  setBudgets: React.Dispatch<React.SetStateAction<BudgetRecord[]>>;
+  setGoals: React.Dispatch<React.SetStateAction<SavingsGoalRecord[]>>;
+  setPlannedExpenses: React.Dispatch<React.SetStateAction<PlannedExpenseRecord[]>>;
+  setLoans: React.Dispatch<React.SetStateAction<LoanRecord[]>>;
+  setBillsDues: React.Dispatch<React.SetStateAction<BillDueRecord[]>>;
 }
 
 export function useWorkspaceData(
   userId: string | null,
-  initialSettings?: LocalSettings | null
+  initialSettings?: LocalSettings | null,
+  initialSummaries?: LocalSummaryCache | null,
+  initialDecisions?: Phase4WorkspaceBundle | null
 ): WorkspaceSnapshot {
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState(false);
@@ -44,10 +68,40 @@ export function useWorkspaceData(
   const [transactions, setTransactions] = React.useState<LocalTransaction[]>([]);
   const [dailyLogs, setDailyLogs] = React.useState<LocalDailyLog[]>([]);
   const [recurringRules, setRecurringRules] = React.useState<RecurringRuleRow[]>([]);
+  const [summaries, setSummaries] = React.useState<LocalSummaryCache | null>(
+    initialSummaries ?? null
+  );
+  const [budgets, setBudgets] = React.useState<BudgetRecord[]>(
+    initialDecisions?.budgets ?? []
+  );
+  const [goals, setGoals] = React.useState<SavingsGoalRecord[]>(
+    initialDecisions?.goals ?? []
+  );
+  const [plannedExpenses, setPlannedExpenses] = React.useState<PlannedExpenseRecord[]>(
+    initialDecisions?.plannedExpenses ?? []
+  );
+  const [loans, setLoans] = React.useState<LoanRecord[]>(initialDecisions?.loans ?? []);
+  const [billsDues, setBillsDues] = React.useState<BillDueRecord[]>(
+    initialDecisions?.billsDues ?? []
+  );
+  const [pendingTransactionCount, setPendingTransactionCount] = React.useState(0);
 
   const loadFromDexie = React.useCallback(async (uid: string) => {
     const db = getLocalDb();
-    const [s, cats, scs, txs, dls] = await Promise.all([
+    const [
+      s,
+      cats,
+      scs,
+      txs,
+      dls,
+      cachedSummary,
+      pendingTxOutbox,
+      localBudgets,
+      localGoals,
+      localPlanned,
+      localLoans,
+      localBills,
+    ] = await Promise.all([
       db.settings.get(uid),
       db.categories.where("user_id").equals(uid).sortBy("sort_order"),
       db.shortcuts
@@ -61,6 +115,17 @@ export function useWorkspaceData(
         .filter((r) => !r.deleted_at)
         .toArray(),
       db.dailyLogs.where("user_id").equals(uid).toArray(),
+      db.summaryCache.get(uid),
+      db.outbox
+        .where("user_id")
+        .equals(uid)
+        .filter((o) => o.entity === "transaction")
+        .count(),
+      db.budgets.where("user_id").equals(uid).toArray(),
+      db.goals.where("user_id").equals(uid).toArray(),
+      db.plannedExpenses.where("user_id").equals(uid).toArray(),
+      db.loans.where("user_id").equals(uid).toArray(),
+      db.billsDues.where("user_id").equals(uid).toArray(),
     ]);
 
     if (s) {
@@ -78,7 +143,16 @@ export function useWorkspaceData(
     );
     setTransactions(txs);
     setDailyLogs(dls);
-    return txs.length > 0 || cats.length > 0;
+    if (cachedSummary) {
+      setSummaries(cachedSummary);
+    }
+    if (localBudgets.length > 0) setBudgets(localBudgets);
+    if (localGoals.length > 0) setGoals(localGoals);
+    if (localPlanned.length > 0) setPlannedExpenses(localPlanned);
+    if (localLoans.length > 0) setLoans(localLoans);
+    if (localBills.length > 0) setBillsDues(localBills);
+    setPendingTransactionCount(pendingTxOutbox);
+    return txs.length > 0 || cats.length > 0 || Boolean(cachedSummary);
   }, []);
 
   const reload = React.useCallback(async () => {
@@ -115,6 +189,12 @@ export function useWorkspaceData(
         transactions: LocalTransaction[];
         dailyLogs: LocalDailyLog[];
         recurringRules: RecurringRuleRow[];
+        summaries: LocalSummaryCache | null;
+        budgets?: BudgetRecord[];
+        goals?: SavingsGoalRecord[];
+        plannedExpenses?: PlannedExpenseRecord[];
+        loans?: LoanRecord[];
+        billsDues?: BillDueRecord[];
       };
 
       const db = getLocalDb();
@@ -128,7 +208,19 @@ export function useWorkspaceData(
 
       await db.transaction(
         "rw",
-        [db.settings, db.categories, db.shortcuts, db.transactions, db.dailyLogs],
+        [
+          db.settings,
+          db.categories,
+          db.shortcuts,
+          db.transactions,
+          db.dailyLogs,
+          db.summaryCache,
+          db.budgets,
+          db.goals,
+          db.plannedExpenses,
+          db.loans,
+          db.billsDues,
+        ],
         async () => {
           if (data.settings) {
             await db.settings.put({
@@ -177,9 +269,43 @@ export function useWorkspaceData(
           if (toPutLogs.length > 0) {
             await db.dailyLogs.bulkPut(toPutLogs);
           }
+          if (data.summaries) {
+            await db.summaryCache.put(data.summaries);
+          }
+
+          if (Array.isArray(data.budgets)) {
+            await db.budgets.where("user_id").equals(userId).delete();
+            if (data.budgets.length > 0) await db.budgets.bulkPut(data.budgets);
+          }
+          if (Array.isArray(data.goals)) {
+            await db.goals.where("user_id").equals(userId).delete();
+            if (data.goals.length > 0) await db.goals.bulkPut(data.goals);
+          }
+          if (Array.isArray(data.plannedExpenses)) {
+            await db.plannedExpenses.where("user_id").equals(userId).delete();
+            if (data.plannedExpenses.length > 0) {
+              await db.plannedExpenses.bulkPut(data.plannedExpenses);
+            }
+          }
+          if (Array.isArray(data.loans)) {
+            await db.loans.where("user_id").equals(userId).delete();
+            if (data.loans.length > 0) await db.loans.bulkPut(data.loans);
+          }
+          if (Array.isArray(data.billsDues)) {
+            await db.billsDues.where("user_id").equals(userId).delete();
+            if (data.billsDues.length > 0) await db.billsDues.bulkPut(data.billsDues);
+          }
         }
       );
 
+      if (data.summaries) {
+        setSummaries(data.summaries);
+      }
+      if (Array.isArray(data.budgets)) setBudgets(data.budgets);
+      if (Array.isArray(data.goals)) setGoals(data.goals);
+      if (Array.isArray(data.plannedExpenses)) setPlannedExpenses(data.plannedExpenses);
+      if (Array.isArray(data.loans)) setLoans(data.loans);
+      if (Array.isArray(data.billsDues)) setBillsDues(data.billsDues);
       setRecurringRules(data.recurringRules);
       await loadFromDexie(userId);
     } catch {
@@ -207,6 +333,13 @@ export function useWorkspaceData(
     transactions,
     dailyLogs,
     recurringRules,
+    summaries,
+    budgets,
+    goals,
+    plannedExpenses,
+    loans,
+    billsDues,
+    pendingTransactionCount,
     reload,
     setCategories,
     setShortcuts,
@@ -214,5 +347,11 @@ export function useWorkspaceData(
     setDailyLogs,
     setRecurringRules,
     setSettings,
+    setSummaries,
+    setBudgets,
+    setGoals,
+    setPlannedExpenses,
+    setLoans,
+    setBillsDues,
   };
 }

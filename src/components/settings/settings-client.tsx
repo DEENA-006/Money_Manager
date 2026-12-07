@@ -132,6 +132,17 @@ function SettingsBody({
   const [telegramEnabled, setTelegramEnabled] = React.useState(
     effective?.telegram_enabled ?? false
   );
+  const [budgetAlertsEnabled, setBudgetAlertsEnabled] = React.useState(
+    effective?.budget_alerts_enabled ?? true
+  );
+  const [dueRemindersEnabled, setDueRemindersEnabled] = React.useState(
+    effective?.due_reminders_enabled ?? true
+  );
+  const [dueReminderDaysBefore, setDueReminderDaysBefore] = React.useState<number[]>(
+    effective?.due_reminder_days_before?.length
+      ? effective.due_reminder_days_before
+      : [3, 1]
+  );
   const [telegramLinked, setTelegramLinked] = React.useState(
     effective?.telegram_linked ?? false
   );
@@ -188,6 +199,9 @@ function SettingsBody({
       quiet_hours_start: quietHoursStart.trim() || null,
       quiet_hours_end: quietHoursEnd.trim() || null,
       ...(telegramFeatureEnabled ? { telegram_enabled: telegramEnabled } : {}),
+      budget_alerts_enabled: budgetAlertsEnabled,
+      due_reminders_enabled: dueRemindersEnabled,
+      due_reminder_days_before: dueReminderDaysBefore,
       monthly_income: monthlyIncome.trim() || null,
       monthly_savings_goal: savingsGoal.trim() || null,
     });
@@ -593,6 +607,78 @@ function SettingsBody({
           <p className="text-[11px] text-muted-foreground">
             {t("settings.quietHoursHint")}
           </p>
+
+          <div className="space-y-3 border-t border-border pt-3">
+            <label className="flex min-h-11 cursor-pointer items-start gap-2.5 text-xs font-medium">
+              <input
+                type="checkbox"
+                checked={budgetAlertsEnabled}
+                onChange={(e) => setBudgetAlertsEnabled(e.target.checked)}
+                data-testid="budget-alerts-toggle"
+                className="mt-0.5 size-4 accent-primary"
+              />
+              <span className="space-y-0.5">
+                <span className="block text-foreground">
+                  {t("decisions.budgetAlertsToggle")}
+                </span>
+                <span className="block text-[11px] font-normal text-muted-foreground">
+                  {t("decisions.budgetAlertsHint")}
+                </span>
+              </span>
+            </label>
+
+            <label className="flex min-h-11 cursor-pointer items-start gap-2.5 text-xs font-medium">
+              <input
+                type="checkbox"
+                checked={dueRemindersEnabled}
+                onChange={(e) => setDueRemindersEnabled(e.target.checked)}
+                data-testid="due-reminders-toggle"
+                className="mt-0.5 size-4 accent-primary"
+              />
+              <span className="space-y-0.5">
+                <span className="block text-foreground">
+                  {t("decisions.dueRemindersToggle")}
+                </span>
+                <span className="block text-[11px] font-normal text-muted-foreground">
+                  {t("decisions.dueRemindersHint")}
+                </span>
+              </span>
+            </label>
+
+            {dueRemindersEnabled && (
+              <div className="space-y-1.5 pl-6">
+                <p className="text-xs font-medium text-foreground">
+                  {t("decisions.dueReminderLeadDaysLabel")}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {([7, 3, 1, 0] as const).map((dayOffset) => {
+                    const selected = dueReminderDaysBefore.includes(dayOffset);
+                    return (
+                      <button
+                        key={dayOffset}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() =>
+                          setDueReminderDaysBefore((prev) =>
+                            prev.includes(dayOffset)
+                              ? prev.filter((d) => d !== dayOffset)
+                              : [...prev, dayOffset].sort((a, b) => b - a)
+                          )
+                        }
+                        className={`min-h-9 cursor-pointer rounded-full border px-3 text-xs font-semibold transition-colors ${
+                          selected
+                            ? "border-primary bg-primary text-primary-foreground"
+                            : "border-border bg-background text-foreground hover:bg-muted"
+                        }`}
+                      >
+                        {t(`decisions.leadDayOptions.${dayOffset}`)}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
         </div>
 
         {errorMsg && (

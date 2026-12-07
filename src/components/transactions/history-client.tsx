@@ -30,6 +30,8 @@ export function HistoryClient({
   initialSettings,
   hasHousehold,
   initialQuery = "",
+  initialStartDate = "",
+  initialEndDate = "",
 }: {
   userId: string;
   userEmail: string | null;
@@ -37,6 +39,8 @@ export function HistoryClient({
   initialSettings: LocalSettings | null;
   hasHousehold: boolean;
   initialQuery?: string;
+  initialStartDate?: string;
+  initialEndDate?: string;
 }) {
   const workspace = useWorkspaceData(userId, initialSettings);
 
@@ -53,6 +57,8 @@ export function HistoryClient({
         hasHousehold={hasHousehold}
         workspace={workspace}
         initialQuery={initialQuery}
+        initialStartDate={initialStartDate}
+        initialEndDate={initialEndDate}
       />
     </AppShell>
   );
@@ -63,11 +69,15 @@ function HistoryBody({
   hasHousehold,
   workspace,
   initialQuery = "",
+  initialStartDate = "",
+  initialEndDate = "",
 }: {
   userId: string;
   hasHousehold: boolean;
   workspace: ReturnType<typeof useWorkspaceData>;
   initialQuery?: string;
+  initialStartDate?: string;
+  initialEndDate?: string;
 }) {
   const { locale, t } = useI18n();
   const { isOnline, refreshSyncState, syncNow } = useSync();
@@ -82,12 +92,22 @@ function HistoryBody({
   );
 
   const [queryText, setQueryText] = React.useState(initialQuery);
-  const [showFilters, setShowFilters] = React.useState(false);
-  const [startDate, setStartDate] = React.useState("");
-  const [endDate, setEndDate] = React.useState("");
+  const [showFilters, setShowFilters] = React.useState(
+    Boolean(initialStartDate || initialEndDate)
+  );
+  const [startDate, setStartDate] = React.useState(initialStartDate);
+  const [endDate, setEndDate] = React.useState(initialEndDate);
   const [categoryId, setCategoryId] = React.useState("");
-  const [txType, setTxType] = React.useState<"" | "income" | "expense">("");
+  const [txType, setTxType] = React.useState<
+    "" | "income" | "expense" | "goal_transfer"
+  >("");
   const [needWant, setNeedWant] = React.useState<"" | "need" | "want">("");
+  const [serverSummary, setServerSummary] = React.useState<{
+    income: string;
+    expense: string;
+    net: string;
+    count: number;
+  } | null>(null);
 
   const [items, setItems] = React.useState<LocalTransaction[]>([]);
   const [offset, setOffset] = React.useState(0);
@@ -107,7 +127,7 @@ function HistoryBody({
     [workspace.categories]
   );
 
-  const periodSummary = React.useMemo(
+  const localPeriodSummary = React.useMemo(
     () =>
       computePeriodTotals({
         transactions: workspace.transactions,
@@ -132,6 +152,11 @@ function HistoryBody({
       needWant,
     ]
   );
+
+  const periodSummary =
+    isOnline && workspace.pendingTransactionCount === 0 && serverSummary
+      ? serverSummary
+      : localPeriodSummary;
 
   const filterLocalTransactions = React.useCallback(
     (source: LocalTransaction[]) => {
@@ -189,7 +214,16 @@ function HistoryBody({
         const body = (await res.json()) as {
           transactions: LocalTransaction[];
           hasMore: boolean;
+          summary?: {
+            income: string;
+            expense: string;
+            net: string;
+            count: number;
+          } | null;
         };
+        if (replace) {
+          setServerSummary(body.summary ?? null);
+        }
         const visibleRows = body.transactions.filter(
           (row) => !pendingDeletedIdsRef.current.has(row.id)
         );
@@ -463,12 +497,17 @@ function HistoryBody({
               <select
                 id="hist-type"
                 value={txType}
-                onChange={(e) => setTxType(e.target.value as "" | "income" | "expense")}
+                onChange={(e) =>
+                  setTxType(
+                    e.target.value as "" | "income" | "expense" | "goal_transfer"
+                  )
+                }
                 className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm"
               >
                 <option value="">{t("history.allTypes")}</option>
                 <option value="expense">{t("add.expense")}</option>
                 <option value="income">{t("add.income")}</option>
+                <option value="goal_transfer">{t("add.goal_transfer")}</option>
               </select>
             </div>
             <div>

@@ -38,7 +38,9 @@ export function EditTransactionModal({
   onSave,
 }: EditTransactionModalProps) {
   const { locale, t } = useI18n();
-  const [type, setType] = React.useState<"income" | "expense">(transaction.type);
+  const [type, setType] = React.useState<"income" | "expense" | "goal_transfer">(
+    transaction.type
+  );
   const [amount, setAmount] = React.useState(String(transaction.amount));
   const [categoryId, setCategoryId] = React.useState<string | null>(
     transaction.category_id
@@ -113,22 +115,28 @@ export function EditTransactionModal({
           </button>
         </div>
 
-        <div className="grid grid-cols-2 gap-2">
-          {(["expense", "income"] as const).map((opt) => (
-            <button
-              key={opt}
-              type="button"
-              onClick={() => setType(opt)}
-              className={`min-h-11 cursor-pointer rounded-xl text-xs font-semibold ${
-                type === opt
-                  ? "bg-primary text-primary-foreground"
-                  : "border border-border bg-background text-muted-foreground"
-              }`}
-            >
-              {t(`add.${opt}`)}
-            </button>
-          ))}
-        </div>
+        {type === "goal_transfer" ? (
+          <div className="rounded-xl bg-accent px-3 py-2 text-center text-xs font-semibold text-accent-foreground">
+            {t("decisions.goalTransferBadge")}
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 gap-2">
+            {(["expense", "income"] as const).map((opt) => (
+              <button
+                key={opt}
+                type="button"
+                onClick={() => setType(opt)}
+                className={`min-h-11 cursor-pointer rounded-xl text-xs font-semibold ${
+                  type === opt
+                    ? "bg-primary text-primary-foreground"
+                    : "border border-border bg-background text-muted-foreground"
+                }`}
+              >
+                {t(`add.${opt}`)}
+              </button>
+            ))}
+          </div>
+        )}
 
         <div>
           <label htmlFor="edit-amount" className="mb-1 block text-xs font-medium">
@@ -145,23 +153,25 @@ export function EditTransactionModal({
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
-          <div>
-            <label htmlFor="edit-cat" className="mb-1 block text-xs font-medium">
-              {t("add.categoryLabel")}
-            </label>
-            <select
-              id="edit-cat"
-              value={categoryId ?? ""}
-              onChange={(e) => setCategoryId(e.target.value || null)}
-              className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              {typeCategories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {resolveCategoryLabel(c, locale)}
-                </option>
-              ))}
-            </select>
-          </div>
+          {type !== "goal_transfer" && (
+            <div>
+              <label htmlFor="edit-cat" className="mb-1 block text-xs font-medium">
+                {t("add.categoryLabel")}
+              </label>
+              <select
+                id="edit-cat"
+                value={categoryId ?? ""}
+                onChange={(e) => setCategoryId(e.target.value || null)}
+                className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {typeCategories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {resolveCategoryLabel(c, locale)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
           <div>
             <label htmlFor="edit-date" className="mb-1 block text-xs font-medium">
               {t("add.dateLabel")}

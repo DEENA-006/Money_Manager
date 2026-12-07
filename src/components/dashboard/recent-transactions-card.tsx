@@ -1,6 +1,11 @@
 "use client";
 
-import { ArrowDownRight, ArrowUpRight, ReceiptText } from "lucide-react";
+import {
+  ArrowDownRight,
+  ArrowRightLeft,
+  ArrowUpRight,
+  ReceiptText,
+} from "lucide-react";
 import type { AppLocale } from "@/config/app";
 import { LOCALE_LABELS } from "@/lib/i18n";
 import { formatCurrency, type NumberFormatMode } from "@/lib/format/currency";
@@ -28,6 +33,7 @@ interface RecentTransactionsCardProps {
   locale: AppLocale;
   onRetry: () => void;
   onAddTransaction: () => void;
+  titleOverride?: string;
 }
 
 export function RecentTransactionsCard({
@@ -41,12 +47,13 @@ export function RecentTransactionsCard({
   locale,
   onRetry,
   onAddTransaction,
+  titleOverride,
 }: RecentTransactionsCardProps) {
   const { t } = useI18n();
   const bcp47 = LOCALE_LABELS[locale].bcp47;
 
   return (
-    <WidgetCard title={t("dashboard.transactionsTitle")}>
+    <WidgetCard title={titleOverride ?? t("dashboard.transactionsTitle")}>
       {loading ? (
         <WidgetSkeleton rows={3} />
       ) : error ? (
@@ -85,20 +92,21 @@ export function RecentTransactionsCard({
                 : t("categories.others");
               const primaryLabel = tx.item?.trim() || catLabel;
               const isIncome = tx.type === "income";
+              const isGoalTransfer = tx.type === "goal_transfer";
               const formattedDate = formatDateInTimezone(
                 tx.tx_at || `${tx.tx_date}T12:00:00.000Z`,
                 timezone,
                 bcp47,
                 { month: "short", day: "numeric", year: "numeric" }
               );
-              const signedAmount = `${isIncome ? "+" : "-"}${formatCurrency(
-                String(tx.amount),
-                {
-                  currency: tx.currency || currency,
-                  numberFormat,
-                  locale,
-                }
-              )}`;
+              const formattedAmt = formatCurrency(String(tx.amount), {
+                currency: tx.currency || currency,
+                numberFormat,
+                locale,
+              });
+              const signedAmount = isGoalTransfer
+                ? formattedAmt
+                : `${isIncome ? "+" : "-"}${formattedAmt}`;
 
               return (
                 <li
@@ -133,11 +141,20 @@ export function RecentTransactionsCard({
                     <span
                       className={cn(
                         "inline-flex items-center gap-0.5 font-mono text-xs font-semibold tabular-nums sm:text-sm",
-                        isIncome ? "text-income" : "text-expense"
+                        isIncome
+                          ? "text-income"
+                          : isGoalTransfer
+                            ? "text-primary"
+                            : "text-expense"
                       )}
                     >
                       {isIncome ? (
                         <ArrowUpRight
+                          className="size-3.5 shrink-0"
+                          aria-hidden="true"
+                        />
+                      ) : isGoalTransfer ? (
+                        <ArrowRightLeft
                           className="size-3.5 shrink-0"
                           aria-hidden="true"
                         />
@@ -149,6 +166,12 @@ export function RecentTransactionsCard({
                       )}
                       <span>{signedAmount}</span>
                     </span>
+
+                    {isGoalTransfer && (
+                      <span className="rounded-full bg-accent px-2 py-0.5 text-[10px] font-semibold text-accent-foreground">
+                        {t("decisions.goalTransferBadge")}
+                      </span>
+                    )}
 
                     {tx.need_want && (
                       <span

@@ -112,6 +112,132 @@ describe("i18n translation files", () => {
     expect(translate("ta", "auth.orEnterCode", { length: 6 })).toContain("6");
     expect(translate("hi", "auth.resendIn", { seconds: 10 })).toContain("10");
   });
+
+  it("defines every static and dynamic translation key referenced across src/ in en, ta, and hi", () => {
+    const enKeys = new Set(collectLeafKeys(en));
+    const taKeys = new Set(collectLeafKeys(ta));
+    const hiKeys = new Set(collectLeafKeys(hi));
+
+    const srcRoot = path.resolve(process.cwd(), "src");
+    const files: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          walk(full);
+        } else if (/\.(ts|tsx)$/.test(entry.name)) {
+          files.push(full);
+        }
+      }
+    };
+    walk(srcRoot);
+
+    const referencedKeys = new Set<string>();
+    const staticCallRe =
+      /(?:^|[^a-zA-Z0-9_])(?:t|translate)\(\s*(?:[^,"'`\n]+,\s*)?["']([a-zA-Z0-9_]+\.[a-zA-Z0-9_.]+)["']/g;
+    const keyPropRe =
+      /(?:titleKey|labelKey|descriptionKey)\s*:\s*["']([a-zA-Z0-9_]+\.[a-zA-Z0-9_.]+)["']/g;
+
+    for (const file of files) {
+      const content = fs.readFileSync(file, "utf8");
+      for (const re of [staticCallRe, keyPropRe]) {
+        re.lastIndex = 0;
+        let match: RegExpExecArray | null;
+        while ((match = re.exec(content)) !== null) {
+          if (match[1]) {
+            referencedKeys.add(match[1]);
+          }
+        }
+      }
+    }
+
+    // Dynamic template translation keys constructed at runtime in UI components
+    for (const mode of ["day", "week", "month"]) {
+      referencedKeys.add(`analytics.modes.${mode}`);
+    }
+    for (const nw of ["need", "want", "untagged"]) {
+      referencedKeys.add(`analytics.needWantLabels.${nw}`);
+    }
+    for (const titleKey of [
+      "todayBalance",
+      "dayBalance",
+      "thisWeekBalance",
+      "weekBalance",
+      "monthBalance",
+      "todaySpend",
+      "daySpend",
+      "weekSpend",
+      "dayOverview",
+      "weekOverview",
+      "dayTransactions",
+      "weekTransactions",
+    ]) {
+      referencedKeys.add(`dashboard.periodTitles.${titleKey}`);
+    }
+    for (const kw of ["need", "want", "income", "expense", "goal_transfer"]) {
+      referencedKeys.add(`add.${kw}`);
+    }
+    for (const gt of [
+      "savings",
+      "investment",
+      "emergency_fund",
+      "training",
+      "custom",
+    ]) {
+      referencedKeys.add(`decisions.goalTypes.${gt}`);
+    }
+    for (const lt of ["gold", "bank", "personal", "credit_card", "other"]) {
+      referencedKeys.add(`decisions.loanTypes.${lt}`);
+    }
+    for (const rr of ["none", "weekly", "monthly", "quarterly", "yearly"]) {
+      referencedKeys.add(`decisions.repeatRules.${rr}`);
+    }
+    for (const ld of ["0", "1", "3", "7"]) {
+      referencedKeys.add(`decisions.leadDayOptions.${ld}`);
+    }
+    for (const wd of [
+      "sunday",
+      "monday",
+      "tuesday",
+      "wednesday",
+      "thursday",
+      "friday",
+      "saturday",
+    ]) {
+      referencedKeys.add(`common.weekdays.${wd}`);
+    }
+    for (const th of ["light", "dark", "system"]) {
+      referencedKeys.add(`common.themes.${th}`);
+    }
+    for (const pal of ["green", "gold"]) {
+      referencedKeys.add(`common.palettes.${pal}`);
+    }
+    for (const ts of ["normal", "large"]) {
+      referencedKeys.add(`common.textSizes.${ts}`);
+    }
+    for (const wd of ["monday", "sunday", "saturday"]) {
+      referencedKeys.add(`settings.weekDays.${wd}`);
+    }
+    for (const freq of ["weekly", "monthly"]) {
+      referencedKeys.add(`recurring.frequencies.${freq}`);
+    }
+    for (const fmt of ["indian", "standard"]) {
+      referencedKeys.add(`home.numberFormat.${fmt}`);
+    }
+    for (const pack of DEFAULT_CATEGORY_PACK) {
+      referencedKeys.add(`categories.${pack.systemKey}`);
+    }
+
+    const missing: Array<{ locale: string; key: string }> = [];
+    for (const key of Array.from(referencedKeys).sort()) {
+      if (!enKeys.has(key)) missing.push({ locale: "en", key });
+      if (!taKeys.has(key)) missing.push({ locale: "ta", key });
+      if (!hiKeys.has(key)) missing.push({ locale: "hi", key });
+    }
+
+    expect(referencedKeys.size).toBeGreaterThan(250);
+    expect(missing).toEqual([]);
+  });
 });
 
 describe("Default category pack", () => {

@@ -8,6 +8,7 @@ import {
   isoDateSchema,
   transactionCreateSchema,
 } from "@/lib/validation/phase1";
+import { evaluateUserBudgetAlerts } from "@/lib/decisions/due-reminders";
 import { APP_CONFIG } from "@/config/app";
 
 export async function GET(request: Request) {
@@ -78,9 +79,45 @@ export async function GET(request: Request) {
     }
   }
 
-  const { data, error } = await query;
+  const includeSummary = offset === 0 || searchParams.get("includeSummary") === "1";
+
+  const [listRes, summaryRes] = await Promise.all([
+    query,
+    includeSummary
+      ? supabase.rpc("fn_history_summary", {
+          p_start_date: startDate ?? null,
+          p_end_date: endDate ?? null,
+          p_category_id: categoryId ?? null,
+          p_type: type ?? null,
+          p_need_want: needWant ?? null,
+          p_q: q ?? null,
+        })
+      : Promise.resolve({ data: null, error: null }),
+  ]);
+
+  const { data, error } = listRes;
   if (error) {
     return NextResponse.json({ error: "Unable to load history" }, { status: 500 });
+  }
+
+  let summary: {
+    income: string;
+    expense: string;
+    net: string;
+    count: number;
+  } | null = null;
+  if (!summaryRes.error && summaryRes.data) {
+    const rawRow = Array.isArray(summaryRes.data)
+      ? (summaryRes.data[0] as Record<string, unknown> | undefined)
+      : (summaryRes.data as Record<string, unknown> | undefined);
+    if (rawRow) {
+      summary = {
+        income: String(rawRow.total_in ?? "0.00"),
+        expense: String(rawRow.total_out ?? "0.00"),
+        net: String(rawRow.balance ?? "0.00"),
+        count: Number(rawRow.count ?? 0),
+      };
+    }
   }
 
   const rows = data ?? [];
@@ -88,6 +125,7 @@ export async function GET(request: Request) {
   return NextResponse.json({
     transactions: hasMore ? rows.slice(0, limit) : rows,
     hasMore,
+    summary,
   });
 }
 
@@ -186,6 +224,7 @@ export async function POST(request: Request) {
       user_id: user.id,
       household_id: input.household_id ?? null,
       category_id: input.category_id ?? null,
+      ...(input.goal_id ? { goal_id: input.goal_id } : {}),
       type: input.type,
       amount: input.amount,
       currency,
@@ -204,6 +243,10 @@ export async function POST(request: Request) {
 
   if (error) {
     return NextResponse.json({ error: "Unable to save transaction" }, { status: 500 });
+  }
+
+  if (input.type === "expense") {
+    await evaluateUserBudgetAlerts(supabase, user.id, new Date()).catch(() => {});
   }
 
   return NextResponse.json({ transaction: data }, { status: 201 });

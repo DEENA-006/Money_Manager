@@ -86,7 +86,7 @@ export function buildFrequentSuggestions(params: {
   >();
 
   for (const tx of transactions) {
-    if (tx.deleted_at || !tx.item?.trim()) continue;
+    if (tx.deleted_at || tx.type === "goal_transfer" || !tx.item?.trim()) continue;
     const label = tx.item.trim();
     const amountStr = String(tx.amount);
     const fp = `${tx.type}|${tx.category_id ?? ""}|${label.toLowerCase()}|${amountStr}`;

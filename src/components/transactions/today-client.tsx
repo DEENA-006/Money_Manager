@@ -108,7 +108,33 @@ function TodayBody({
     [workspace.transactions, todayDate]
   );
 
+  const todaySqlSummary = React.useMemo(
+    () =>
+      workspace.pendingTransactionCount === 0 && workspace.summaries
+        ? workspace.summaries.daily.find((d) => d.period_date === todayDate)
+        : undefined,
+    [workspace.pendingTransactionCount, workspace.summaries, todayDate]
+  );
+
   const { totalIn, totalOut, balance } = React.useMemo(() => {
+    if (todaySqlSummary) {
+      return {
+        totalIn: todaySqlSummary.total_in,
+        totalOut: todaySqlSummary.total_out,
+        balance: todaySqlSummary.balance,
+      };
+    }
+    if (
+      workspace.pendingTransactionCount === 0 &&
+      workspace.summaries &&
+      workspace.summaries.daily.length > 0
+    ) {
+      return {
+        totalIn: "0.00",
+        totalOut: "0.00",
+        balance: "0.00",
+      };
+    }
     const summary = computePeriodTotals({
       transactions: todayTransactions,
       currency,
@@ -119,12 +145,26 @@ function TodayBody({
       totalOut: summary.expense,
       balance: summary.net,
     };
-  }, [todayTransactions, currency, todayDate]);
+  }, [
+    todaySqlSummary,
+    workspace.pendingTransactionCount,
+    workspace.summaries,
+    todayTransactions,
+    currency,
+    todayDate,
+  ]);
 
-  const txDatesList = React.useMemo(
-    () => workspace.transactions.filter((tx) => !tx.deleted_at).map((tx) => tx.tx_date),
-    [workspace.transactions]
-  );
+  const txDatesList = React.useMemo(() => {
+    const set = new Set(
+      workspace.transactions.filter((tx) => !tx.deleted_at).map((tx) => tx.tx_date)
+    );
+    if (workspace.summaries?.daily) {
+      for (const row of workspace.summaries.daily) {
+        if (row.count > 0) set.add(row.period_date);
+      }
+    }
+    return [...set];
+  }, [workspace.transactions, workspace.summaries]);
   const noSpendDatesList = React.useMemo(
     () => workspace.dailyLogs.map((dl) => dl.log_date),
     [workspace.dailyLogs]

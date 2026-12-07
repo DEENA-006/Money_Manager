@@ -15,6 +15,7 @@ import { formatCurrency, type NumberFormatMode } from "@/lib/format/currency";
 import type {
   MonthOverMonthChange,
   MonthlyBalancePoint,
+  SavingsRateMetric,
 } from "@/lib/dashboard/aggregations";
 import { useI18n } from "@/components/providers/i18n-provider";
 import {
@@ -30,12 +31,15 @@ interface TotalBalanceCardProps {
   hasAnyTransactions: boolean;
   thisMonthNetDecimal: string;
   momChange: MonthOverMonthChange;
+  savingsRate?: SavingsRateMetric;
   series: MonthlyBalancePoint[];
   currency: string;
   numberFormat: NumberFormatMode;
   locale: AppLocale;
   onRetry: () => void;
   onAddTransaction: () => void;
+  titleOverride?: string;
+  comparisonLabelOverride?: string;
 }
 
 export function TotalBalanceCard({
@@ -44,18 +48,21 @@ export function TotalBalanceCard({
   hasAnyTransactions,
   thisMonthNetDecimal,
   momChange,
+  savingsRate,
   series,
   currency,
   numberFormat,
   locale,
   onRetry,
   onAddTransaction,
+  titleOverride,
+  comparisonLabelOverride,
 }: TotalBalanceCardProps) {
   const { t } = useI18n();
   const gradientId = React.useId().replace(/:/g, "");
 
   return (
-    <WidgetCard title={t("dashboard.totalBalanceTitle")}>
+    <WidgetCard title={titleOverride ?? t("dashboard.totalBalanceTitle")}>
       {loading ? (
         <WidgetSkeleton rows={2} />
       ) : error ? (
@@ -82,10 +89,17 @@ export function TotalBalanceCard({
               <span className="text-[11px] text-muted-foreground">
                 {momChange.direction === "none"
                   ? t("dashboard.noPrevMonth")
-                  : t("dashboard.vsLastMonth")}
+                  : (comparisonLabelOverride ?? t("dashboard.vsLastMonth"))}
               </span>
             </div>
           </div>
+
+          {savingsRate?.available && (
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-accent px-2.5 py-1 text-xs font-semibold text-accent-foreground">
+              <span>{t("analytics.savingsRateLabel")}:</span>
+              <span className="font-mono tabular-nums">{savingsRate.label}</span>
+            </div>
+          )}
 
           {!hasAnyTransactions ? (
             <div className="rounded-2xl border border-dashed border-border bg-muted/40 px-4 py-5 text-center">
@@ -104,11 +118,12 @@ export function TotalBalanceCard({
             <div
               role="img"
               aria-label={t("dashboard.chartSummaryBalance")}
-              className="h-[156px] w-full"
+              className="h-[156px] w-full min-w-0"
             >
               <ResponsiveContainer
                 width="100%"
                 height={156}
+                minWidth={0}
                 initialDimension={{ width: 320, height: 156 }}
               >
                 <AreaChart

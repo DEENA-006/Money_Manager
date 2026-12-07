@@ -3,7 +3,6 @@
 import Link from "next/link";
 import {
   ArrowLeft,
-  BarChart3,
   FileText,
   HelpCircle,
   PieChart,
@@ -31,11 +30,6 @@ const FEATURE_META = {
     icon: Wallet,
     titleKey: "comingSoon.balanceTitle",
     descKey: "comingSoon.balanceDesc",
-  },
-  analytics: {
-    icon: BarChart3,
-    titleKey: "comingSoon.analyticsTitle",
-    descKey: "comingSoon.analyticsDesc",
   },
   reports: {
     icon: FileText,

@@ -6,13 +6,21 @@ import type {
   ThemePalette,
   ThemePreference,
 } from "@/components/providers/theme-provider";
+import type {
+  BillDueRecord,
+  BudgetRecord,
+  LoanRecord,
+  PlannedExpenseRecord,
+  SavingsGoalRecord,
+} from "@/lib/decisions/types";
 
 export interface LocalTransaction {
   id: string;
   user_id: string;
   household_id: string | null;
   category_id: string | null;
-  type: "income" | "expense";
+  goal_id?: string | null;
+  type: "income" | "expense" | "goal_transfer";
   amount: string; // numeric(14,2) decimal string
   currency: string;
   item: string | null;
@@ -82,6 +90,9 @@ export interface LocalSettings {
   quiet_hours_end?: string | null;
   telegram_enabled?: boolean;
   telegram_linked?: boolean;
+  budget_alerts_enabled?: boolean;
+  due_reminders_enabled?: boolean;
+  due_reminder_days_before?: number[];
   week_start_day: "sunday" | "monday" | "saturday";
   theme: ThemePreference;
   palette?: ThemePalette;
@@ -106,6 +117,75 @@ export interface LocalOutboxItem {
   last_error: string | null;
 }
 
+export interface SqlCategoryBucket {
+  category_id: string | null;
+  total_in: string;
+  total_out: string;
+  balance: string;
+  count: number;
+}
+
+export interface SqlDailySummaryRow {
+  period_date: string;
+  month_key: string;
+  total_in: string;
+  total_out: string;
+  balance: string;
+  count: number;
+  needs_total: string;
+  wants_total: string;
+  untagged_spend: string;
+  category_totals: SqlCategoryBucket[];
+}
+
+export interface SqlWeeklySummaryRow {
+  week_start: string;
+  week_end: string;
+  total_in: string;
+  total_out: string;
+  balance: string;
+  count: number;
+  needs_total: string;
+  wants_total: string;
+  untagged_spend: string;
+  category_totals: SqlCategoryBucket[];
+}
+
+export interface SqlMonthlySummaryRow {
+  month_key: string;
+  month_start: string;
+  total_in: string;
+  total_out: string;
+  balance: string;
+  count: number;
+  needs_total: string;
+  wants_total: string;
+  untagged_spend: string;
+  category_totals: SqlCategoryBucket[];
+}
+
+export interface SqlCategoryMonthlyRow {
+  month_key: string;
+  category_id: string | null;
+  total_in: string;
+  total_out: string;
+  balance: string;
+  count: number;
+  needs_total: string;
+  wants_total: string;
+  untagged_spend: string;
+  category_totals: SqlCategoryBucket[];
+}
+
+export interface LocalSummaryCache {
+  user_id: string;
+  daily: SqlDailySummaryRow[];
+  weekly: SqlWeeklySummaryRow[];
+  monthly: SqlMonthlySummaryRow[];
+  categoryMonthly: SqlCategoryMonthlyRow[];
+  updated_at: string;
+}
+
 class MoneyManagerDexie extends Dexie {
   transactions!: Table<LocalTransaction, string>;
   categories!: Table<LocalCategory, string>;
@@ -113,6 +193,12 @@ class MoneyManagerDexie extends Dexie {
   dailyLogs!: Table<LocalDailyLog, string>;
   settings!: Table<LocalSettings, string>;
   outbox!: Table<LocalOutboxItem, number>;
+  summaryCache!: Table<LocalSummaryCache, string>;
+  budgets!: Table<BudgetRecord, string>;
+  goals!: Table<SavingsGoalRecord, string>;
+  plannedExpenses!: Table<PlannedExpenseRecord, string>;
+  loans!: Table<LoanRecord, string>;
+  billsDues!: Table<BillDueRecord, string>;
 
   constructor() {
     super("money-manager-v1");
@@ -124,6 +210,31 @@ class MoneyManagerDexie extends Dexie {
       dailyLogs: "id, user_id, [user_id+log_date]",
       settings: "user_id",
       outbox: "++seq, user_id, entity, record_id",
+    });
+    this.version(2).stores({
+      transactions:
+        "id, user_id, tx_date, [user_id+tx_date], client_tx_id, deleted_at, updated_at",
+      categories: "id, user_id, [user_id+sort_order]",
+      shortcuts: "id, user_id, deleted_at",
+      dailyLogs: "id, user_id, [user_id+log_date]",
+      settings: "user_id",
+      outbox: "++seq, user_id, entity, record_id",
+      summaryCache: "user_id",
+    });
+    this.version(3).stores({
+      transactions:
+        "id, user_id, tx_date, [user_id+tx_date], client_tx_id, deleted_at, updated_at",
+      categories: "id, user_id, [user_id+sort_order]",
+      shortcuts: "id, user_id, deleted_at",
+      dailyLogs: "id, user_id, [user_id+log_date]",
+      settings: "user_id",
+      outbox: "++seq, user_id, entity, record_id",
+      summaryCache: "user_id",
+      budgets: "id, user_id",
+      goals: "id, user_id",
+      plannedExpenses: "id, user_id, planned_date",
+      loans: "id, user_id, due_date",
+      billsDues: "id, user_id, due_date",
     });
   }
 }

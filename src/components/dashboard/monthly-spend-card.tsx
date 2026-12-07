@@ -27,6 +27,7 @@ interface MonthlySpendCardProps {
   locale: AppLocale;
   onRetry: () => void;
   onAddTransaction: () => void;
+  titleOverride?: string;
 }
 
 function getPatternFill(
@@ -49,13 +50,17 @@ export function MonthlySpendCard({
   locale,
   onRetry,
   onAddTransaction,
+  titleOverride,
 }: MonthlySpendCardProps) {
   const { t } = useI18n();
   const uid = React.useId().replace(/:/g, "");
   const hasSpend = slices.length > 0;
 
   return (
-    <WidgetCard title={t("dashboard.monthlySpendTitle")}>
+    <WidgetCard
+      title={titleOverride ?? t("dashboard.monthlySpendTitle")}
+      className="min-h-[260px]"
+    >
       {loading ? (
         <WidgetSkeleton rows={3} />
       ) : error ? (
@@ -104,6 +109,7 @@ export function MonthlySpendCard({
                 <ResponsiveContainer
                   width={160}
                   height={160}
+                  minWidth={0}
                   initialDimension={{ width: 160, height: 160 }}
                 >
                   <PieChart>
