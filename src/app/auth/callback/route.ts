@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { EmailOtpType } from "@supabase/supabase-js";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { createPinResetToken, PIN_RESET_COOKIE_NAME } from "@/lib/security/pin";
 import { authCallbackQuerySchema } from "@/lib/validation/auth";
 
 function sanitizeRedirectPath(nextParam?: string): string {
@@ -32,17 +33,37 @@ export async function GET(request: Request) {
   }
 
   if (code) {
-    const { error } = await supabase.auth.exchangeCodeForSession(code);
+    const { data, error } = await supabase.auth.exchangeCodeForSession(code);
     if (!error) {
-      return NextResponse.redirect(`${origin}${nextPath}`);
+      const res = NextResponse.redirect(`${origin}${nextPath}`);
+      if (nextPath.includes("reset_pin=1") && data.user?.id) {
+        res.cookies.set(PIN_RESET_COOKIE_NAME, createPinResetToken(data.user.id), {
+          httpOnly: true,
+          sameSite: "lax",
+          path: "/",
+          secure: process.env.NODE_ENV === "production",
+          maxAge: 600,
+        });
+      }
+      return res;
     }
   } else if (tokenHash && type) {
-    const { error } = await supabase.auth.verifyOtp({
+    const { data, error } = await supabase.auth.verifyOtp({
       type: type as EmailOtpType,
       token_hash: tokenHash,
     });
     if (!error) {
-      return NextResponse.redirect(`${origin}${nextPath}`);
+      const res = NextResponse.redirect(`${origin}${nextPath}`);
+      if (nextPath.includes("reset_pin=1") && data.user?.id) {
+        res.cookies.set(PIN_RESET_COOKIE_NAME, createPinResetToken(data.user.id), {
+          httpOnly: true,
+          sameSite: "lax",
+          path: "/",
+          secure: process.env.NODE_ENV === "production",
+          maxAge: 600,
+        });
+      }
+      return res;
     }
   }
 

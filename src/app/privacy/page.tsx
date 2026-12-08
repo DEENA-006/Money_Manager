@@ -43,13 +43,22 @@ export default function PrivacyPage() {
               {t("privacy.lastUpdated")}
             </p>
           </div>
-          <Link
-            href="/"
-            className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-border bg-card px-4 text-sm font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <ArrowLeft className="size-4" aria-hidden="true" />
-            <span>{t("privacy.backHome")}</span>
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            <Link
+              href="/settings#security"
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-border bg-card px-4 text-sm font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Lock className="size-4 text-primary" aria-hidden="true" />
+              <span>{t("security.title")}</span>
+            </Link>
+            <Link
+              href="/"
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-border bg-card px-4 text-sm font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <ArrowLeft className="size-4" aria-hidden="true" />
+              <span>{t("privacy.backHome")}</span>
+            </Link>
+          </div>
         </div>
 
         <p className="card-gold-surface rounded-2xl bg-card p-4 text-sm leading-relaxed text-card-foreground">

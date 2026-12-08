@@ -127,6 +127,9 @@ export async function POST(request: Request) {
         household_id: op.payload.household_id ?? null,
         category_id: op.payload.category_id ?? null,
         ...(op.payload.goal_id ? { goal_id: op.payload.goal_id } : {}),
+        ...(op.payload.import_batch_id
+          ? { import_batch_id: op.payload.import_batch_id }
+          : {}),
         type: op.payload.type,
         amount: op.payload.amount,
         currency: op.payload.currency ?? defaultCurrency,

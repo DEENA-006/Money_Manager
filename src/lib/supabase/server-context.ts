@@ -1,7 +1,14 @@
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getSupabasePublicEnv } from "@/lib/env";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import type { LocalSettings } from "@/lib/offline/db";
+import {
+  isAppUnlockTokenValid,
+  isPinResetTokenValid,
+  PIN_RESET_COOKIE_NAME,
+  UNLOCK_COOKIE_NAME,
+} from "@/lib/security/pin";
 import { APP_CONFIG, type AppLocale } from "@/config/app";
 import type { NumberFormatMode } from "@/lib/format/currency";
 import type {
@@ -18,6 +25,8 @@ export interface AuthenticatedAppContext {
   settings: LocalSettings | null;
   settingsLoadError: boolean;
   hasHousehold: boolean;
+  initialAppLocked: boolean;
+  canResetPinViaReauth: boolean;
 }
 
 export async function getAuthenticatedAppContext(options?: {
@@ -33,6 +42,8 @@ export async function getAuthenticatedAppContext(options?: {
       settings: null,
       settingsLoadError: false,
       hasHousehold: false,
+      initialAppLocked: false,
+      canResetPinViaReauth: false,
     };
   }
 
@@ -46,6 +57,8 @@ export async function getAuthenticatedAppContext(options?: {
       settings: null,
       settingsLoadError: false,
       hasHousehold: false,
+      initialAppLocked: false,
+      canResetPinViaReauth: false,
     };
   }
 
@@ -65,6 +78,8 @@ export async function getAuthenticatedAppContext(options?: {
       settings: null,
       settingsLoadError: false,
       hasHousehold: false,
+      initialAppLocked: false,
+      canResetPinViaReauth: false,
     };
   }
 
@@ -110,6 +125,18 @@ export async function getAuthenticatedAppContext(options?: {
         quiet_hours_end: row.quiet_hours_end ?? null,
         telegram_enabled: Boolean(row.telegram_enabled),
         telegram_linked: Boolean(row.telegram_chat_id),
+        budget_alerts_enabled: row.budget_alerts_enabled ?? true,
+        due_reminders_enabled: row.due_reminders_enabled ?? true,
+        due_reminder_days_before: Array.isArray(row.due_reminder_days_before)
+          ? row.due_reminder_days_before
+          : [3, 1],
+        app_lock_enabled: Boolean(row.app_lock_enabled),
+        app_lock_pin_set: Boolean(row.app_lock_pin_hash),
+        app_lock_timeout_seconds: (row.app_lock_timeout_seconds ?? 300) as
+          0 | 60 | 300 | 900 | 1800,
+        app_lock_biometric_enabled: Boolean(row.app_lock_biometric_enabled),
+        weekly_backup_enabled: Boolean(row.weekly_backup_enabled),
+        last_weekly_backup_at: row.last_weekly_backup_at ?? null,
         week_start_day: (row.week_start_day ?? "monday") as
           "sunday" | "monday" | "saturday",
         theme: (row.theme ?? "light") as ThemePreference,
@@ -129,6 +156,20 @@ export async function getAuthenticatedAppContext(options?: {
       }
     : null;
 
+  const cookieStore = await cookies();
+  const appLockEnabled = Boolean(row?.app_lock_enabled);
+  const unlockValid =
+    !appLockEnabled ||
+    isAppUnlockTokenValid(cookieStore.get(UNLOCK_COOKIE_NAME)?.value, user.id);
+  const lastSignInMs = user.last_sign_in_at
+    ? new Date(user.last_sign_in_at).getTime()
+    : 0;
+  const recentEmailLogin =
+    Number.isFinite(lastSignInMs) && Date.now() - lastSignInMs <= 10 * 60 * 1000;
+  const canResetPinViaReauth =
+    recentEmailLogin ||
+    isPinResetTokenValid(cookieStore.get(PIN_RESET_COOKIE_NAME)?.value, user.id);
+
   return {
     isConfigured: true,
     userId: user.id,
@@ -137,5 +178,7 @@ export async function getAuthenticatedAppContext(options?: {
     settings,
     settingsLoadError: Boolean(settingsRes.error),
     hasHousehold: (hhRes.data?.length ?? 0) > 0,
+    initialAppLocked: !unlockValid,
+    canResetPinViaReauth,
   };
 }

@@ -9,6 +9,8 @@ import { APP_CONFIG } from "@/config/app";
 import { ThemeProvider } from "@/components/providers/theme-provider";
 import { I18nProvider } from "@/components/providers/i18n-provider";
 import { PwaRegister } from "@/components/pwa/pwa-register";
+import { getAuthenticatedAppContext } from "@/lib/supabase/server-context";
+import { AppLockProvider } from "@/components/security/app-lock-context";
 import "./globals.css";
 
 const inter = Inter({
@@ -77,11 +79,20 @@ const THEME_INIT_SCRIPT = `
 })();
 `;
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const ctx = await getAuthenticatedAppContext().catch(() => null);
+  const lockInitial = {
+    appLockEnabled: Boolean(ctx?.settings?.app_lock_enabled),
+    biometricEnabled: Boolean(ctx?.settings?.app_lock_biometric_enabled),
+    timeoutSeconds: Number(ctx?.settings?.app_lock_timeout_seconds ?? 300),
+    initialLocked: Boolean(ctx?.initialAppLocked),
+    canResetViaReauth: Boolean(ctx?.canResetPinViaReauth),
+  };
+
   return (
     <html
       lang="en"
@@ -97,8 +108,10 @@ export default function RootLayout({
       <body className="min-h-dvh bg-frame text-foreground antialiased">
         <ThemeProvider initialTheme="light" initialPalette="green">
           <I18nProvider>
-            <PwaRegister />
-            {children}
+            <AppLockProvider value={lockInitial}>
+              <PwaRegister />
+              {children}
+            </AppLockProvider>
           </I18nProvider>
         </ThemeProvider>
       </body>

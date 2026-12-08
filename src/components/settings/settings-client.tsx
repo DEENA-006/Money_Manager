@@ -6,7 +6,7 @@ import { Check, LoaderCircle, Send, ShieldCheck } from "lucide-react";
 import { APP_CONFIG, SUPPORTED_LOCALES, type AppLocale } from "@/config/app";
 import { LOCALE_LABELS } from "@/lib/i18n";
 import { SUPPORTED_CURRENCIES, type NumberFormatMode } from "@/lib/format/currency";
-import { COMMON_TIMEZONES } from "@/lib/datetime/timezone";
+import { COMMON_TIMEZONES, getLocalDateKeyInTimezone } from "@/lib/datetime/timezone";
 import { getLocalDb, type LocalSettings } from "@/lib/offline/db";
 import { savePaletteOfflineFirst } from "@/lib/offline/palette-sync";
 import { useWorkspaceData } from "@/lib/offline/use-workspace-data";
@@ -22,6 +22,9 @@ import {
 import { AppShell } from "@/components/layout/app-shell";
 import { CategoryManager } from "@/components/categories/category-manager";
 import { PushPermissionCard } from "@/components/notifications/push-permission-card";
+import { ExportCard } from "@/components/export/export-card";
+import { SecuritySection } from "@/components/security/security-section";
+import { HouseholdSection } from "@/components/household/household-section";
 
 type WeekdayOption =
   "sunday" | "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday";
@@ -42,12 +45,14 @@ export function SettingsClient({
   initialSettings,
   telegramFeatureEnabled = false,
   telegramBotUsername = null,
+  canResetPinViaReauth = false,
 }: {
   userId: string;
   userEmail: string | null;
   initialSettings: LocalSettings | null;
   telegramFeatureEnabled?: boolean;
   telegramBotUsername?: string | null;
+  canResetPinViaReauth?: boolean;
 }) {
   const workspace = useWorkspaceData(userId, initialSettings);
 
@@ -59,25 +64,34 @@ export function SettingsClient({
       serverPalette={workspace.settings?.palette ?? initialSettings?.palette ?? null}
     >
       <SettingsBody
+        userId={userId}
+        userEmail={userEmail}
         initialSettings={initialSettings}
         workspace={workspace}
         telegramFeatureEnabled={telegramFeatureEnabled}
         telegramBotUsername={telegramBotUsername}
+        canResetPinViaReauth={canResetPinViaReauth}
       />
     </AppShell>
   );
 }
 
 function SettingsBody({
+  userId,
+  userEmail,
   initialSettings,
   workspace,
   telegramFeatureEnabled,
   telegramBotUsername,
+  canResetPinViaReauth,
 }: {
+  userId: string;
+  userEmail: string | null;
   initialSettings: LocalSettings | null;
   workspace: ReturnType<typeof useWorkspaceData>;
   telegramFeatureEnabled: boolean;
   telegramBotUsername: string | null;
+  canResetPinViaReauth: boolean;
 }) {
   const { locale, setLocale, t } = useI18n();
   const { theme, setTheme, palette, setPalette, textSize, setTextSize } = useTheme();
@@ -243,7 +257,7 @@ function SettingsBody({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="min-w-0 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="font-display text-2xl font-bold tracking-tight">
           {t("settings.title")}
@@ -263,8 +277,8 @@ function SettingsBody({
       >
         <h2 className="text-base font-semibold">{t("settings.preferencesTitle")}</h2>
 
-        <div className="grid gap-3 sm:grid-cols-2">
-          <div>
+        <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+          <div className="min-w-0">
             <label htmlFor="set-lang" className="mb-1 block text-xs font-medium">
               {t("common.language")}
             </label>
@@ -282,7 +296,7 @@ function SettingsBody({
             </select>
           </div>
 
-          <div>
+          <div className="min-w-0">
             <label htmlFor="set-curr" className="mb-1 block text-xs font-medium">
               {t("settings.currencyLabel")}
             </label>
@@ -300,7 +314,7 @@ function SettingsBody({
             </select>
           </div>
 
-          <div>
+          <div className="min-w-0">
             <label htmlFor="set-numfmt" className="mb-1 block text-xs font-medium">
               {t("settings.numberFormatLabel")}
             </label>
@@ -316,7 +330,7 @@ function SettingsBody({
             </select>
           </div>
 
-          <div>
+          <div className="min-w-0">
             <label htmlFor="set-tz" className="mb-1 block text-xs font-medium">
               {t("settings.timezoneLabel")}
             </label>
@@ -334,7 +348,7 @@ function SettingsBody({
             </select>
           </div>
 
-          <div>
+          <div className="min-w-0">
             <label htmlFor="set-week" className="mb-1 block text-xs font-medium">
               {t("settings.weekStartLabel")}
             </label>
@@ -354,7 +368,7 @@ function SettingsBody({
             </select>
           </div>
 
-          <div>
+          <div className="min-w-0">
             <label htmlFor="set-theme" className="mb-1 block text-xs font-medium">
               {t("settings.appearanceModeLabel")}
             </label>
@@ -372,14 +386,14 @@ function SettingsBody({
             </select>
           </div>
 
-          <div className="sm:col-span-2">
+          <div className="min-w-0 sm:col-span-2">
             <p className="mb-1.5 text-xs font-medium">
               {t("settings.colorThemeLabel")}
             </p>
             <div
               role="group"
               aria-label={t("settings.colorThemeLabel")}
-              className="grid gap-2.5 sm:grid-cols-2"
+              className="grid min-w-0 gap-2.5 sm:grid-cols-2"
             >
               {(
                 [
@@ -406,7 +420,7 @@ function SettingsBody({
                     type="button"
                     aria-pressed={selected}
                     onClick={() => void handleSelectPalette(opt.id)}
-                    className={`flex min-h-14 cursor-pointer items-center gap-3 rounded-2xl border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                    className={`flex min-h-14 min-w-0 cursor-pointer items-center gap-3 rounded-2xl border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                       selected
                         ? "border-primary bg-accent text-accent-foreground ring-2 ring-primary"
                         : "border-border bg-background text-foreground hover:bg-muted"
@@ -420,7 +434,7 @@ function SettingsBody({
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block text-sm font-semibold">{opt.title}</span>
-                      <span className="block truncate text-xs opacity-80">
+                      <span className="block text-xs leading-snug opacity-80">
                         {opt.desc}
                       </span>
                     </span>
@@ -436,7 +450,7 @@ function SettingsBody({
             </div>
           </div>
 
-          <div>
+          <div className="min-w-0">
             <label htmlFor="set-size" className="mb-1 block text-xs font-medium">
               {t("common.textSize")}
             </label>
@@ -454,7 +468,7 @@ function SettingsBody({
             </select>
           </div>
 
-          <div>
+          <div className="min-w-0">
             <label htmlFor="set-rem-time" className="mb-1 block text-xs font-medium">
               {t("onboarding.reminderTimeLabel")}
             </label>
@@ -467,7 +481,7 @@ function SettingsBody({
             />
           </div>
 
-          <div>
+          <div className="min-w-0">
             <label htmlFor="set-income" className="mb-1 block text-xs font-medium">
               {t("onboarding.monthlyIncomeLabel")}
             </label>
@@ -481,7 +495,7 @@ function SettingsBody({
             />
           </div>
 
-          <div>
+          <div className="min-w-0">
             <label htmlFor="set-goal" className="mb-1 block text-xs font-medium">
               {t("onboarding.savingsGoalLabel")}
             </label>
@@ -522,8 +536,8 @@ function SettingsBody({
             <span>{t("settings.weeklySummaryToggle")}</span>
           </label>
 
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div>
+          <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+            <div className="min-w-0">
               <label
                 htmlFor="set-weekly-day"
                 className="mb-1 block text-xs font-medium"
@@ -544,7 +558,7 @@ function SettingsBody({
               </select>
             </div>
 
-            <div>
+            <div className="min-w-0">
               <label
                 htmlFor="set-weekly-time"
                 className="mb-1 block text-xs font-medium"
@@ -560,7 +574,7 @@ function SettingsBody({
               />
             </div>
 
-            <div>
+            <div className="min-w-0">
               <label
                 htmlFor="set-quiet-start"
                 className="mb-1 block text-xs font-medium"
@@ -576,7 +590,7 @@ function SettingsBody({
               />
             </div>
 
-            <div>
+            <div className="min-w-0">
               <label htmlFor="set-quiet-end" className="mb-1 block text-xs font-medium">
                 {t("settings.quietHoursEndLabel")}
               </label>
@@ -861,6 +875,23 @@ function SettingsBody({
           />
         )}
       </section>
+
+      <ExportCard
+        transactions={workspace.transactions}
+        categories={workspace.categories}
+        currency={currency}
+        numberFormat={numberFormat}
+        todayDate={getLocalDateKeyInTimezone(new Date(), timezone)}
+      />
+
+      <SecuritySection
+        userId={userId}
+        userEmail={userEmail}
+        workspace={workspace}
+        canResetPinViaReauth={canResetPinViaReauth}
+      />
+
+      <HouseholdSection userId={userId} workspace={workspace} currency={currency} />
     </div>
   );
 }

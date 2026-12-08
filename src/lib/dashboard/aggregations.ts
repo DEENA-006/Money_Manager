@@ -18,6 +18,8 @@ import type {
 } from "@/lib/offline/db";
 import { addDaysIso, daysInMonth } from "@/lib/recurring/schedule";
 
+export type MemberFilterValue = "all" | "me" | string;
+
 export interface PeriodSummaryFilter {
   txDate?: string;
   monthKey?: string;
@@ -27,6 +29,33 @@ export interface PeriodSummaryFilter {
   type?: "income" | "expense" | "goal_transfer" | "";
   needWant?: "need" | "want" | "";
   queryText?: string;
+}
+
+/**
+ * Filters transactions consistently across Dashboard (/), /today, /history, and /analytics
+ * for the active household member filter while guaranteeing co-member private entries are excluded.
+ */
+export function filterTransactionsByMember(
+  transactions: LocalTransaction[],
+  options: {
+    viewerUserId?: string | null;
+    memberFilter?: MemberFilterValue;
+  }
+): LocalTransaction[] {
+  const filter = options.memberFilter ?? "all";
+  const viewerId = options.viewerUserId ?? null;
+
+  return transactions.filter((tx) => {
+    if (tx.deleted_at) return false;
+    if (viewerId && tx.user_id !== viewerId && tx.is_private) {
+      return false;
+    }
+    if (filter === "all") return true;
+    if (filter === "me") {
+      return viewerId ? tx.user_id === viewerId : true;
+    }
+    return tx.user_id === filter;
+  });
 }
 
 export interface PeriodSummaryTotals {

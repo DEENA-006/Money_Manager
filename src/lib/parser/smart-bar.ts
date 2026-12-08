@@ -43,6 +43,12 @@ const SYSTEM_KEY_KEYWORDS: Record<string, readonly string[]> = {
     "மதிய உணவு",
     "இரவு உணவு",
     "காலை உணவு",
+    "भोजन",
+    "खाना",
+    "लंच",
+    "डिनर",
+    "रोटी",
+    "बिरयानी",
   ],
   snacks: [
     "snack",
@@ -65,6 +71,12 @@ const SYSTEM_KEY_KEYWORDS: Record<string, readonly string[]> = {
     "பலகாரம்",
     "பிஸ்கட்",
     "வடை",
+    "चाय",
+    "कॉफ़ी",
+    "कॉफी",
+    "समोसा",
+    "जूस",
+    "नाश्ता",
   ],
   transport_fuel: [
     "petrol",
@@ -92,8 +104,26 @@ const SYSTEM_KEY_KEYWORDS: Record<string, readonly string[]> = {
     "ரயில்",
     "மெட்ரோ",
     "பயணம்",
+    "पेट्रोल",
+    "डीज़ल",
+    "ऑटो",
+    "टैक्सी",
+    "बस",
+    "मेट्रो",
+    "टिकट",
   ],
-  rent: ["rent", "house rent", "room rent", "pg", "hostel", "வாடகை", "வீட்டு வாடகை"],
+  rent: [
+    "rent",
+    "house rent",
+    "room rent",
+    "pg",
+    "hostel",
+    "வாடகை",
+    "வீட்டு வாடகை",
+    "किराया",
+    "मकान किराया",
+    "रूम रेंट",
+  ],
   bills: [
     "bill",
     "bills",
@@ -116,6 +146,13 @@ const SYSTEM_KEY_KEYWORDS: Record<string, readonly string[]> = {
     "கேஸ்",
     "இணையம்",
     "தண்ணீர்",
+    "बिल",
+    "बिजली",
+    "पानी",
+    "गैस",
+    "वाईफाई",
+    "रिचार्ज",
+    "इंटरनेट",
   ],
   health: [
     "health",
@@ -132,6 +169,11 @@ const SYSTEM_KEY_KEYWORDS: Record<string, readonly string[]> = {
     "மருத்துவம்",
     "மருத்துவமனை",
     "டாக்டர்",
+    "दवा",
+    "दवाई",
+    "डॉक्टर",
+    "अस्पताल",
+    "इलाज",
   ],
   groceries: [
     "grocery",
@@ -155,6 +197,14 @@ const SYSTEM_KEY_KEYWORDS: Record<string, readonly string[]> = {
     "பழம்",
     "அரிசி",
     "எண்ணெய்",
+    "सब्जी",
+    "सब्जियां",
+    "किराना",
+    "दूध",
+    "चावल",
+    "तेल",
+    "फल",
+    "राशन",
   ],
   clothes: [
     "clothes",
@@ -172,6 +222,10 @@ const SYSTEM_KEY_KEYWORDS: Record<string, readonly string[]> = {
     "சட்டை",
     "புடவை",
     "காலணி",
+    "कपड़े",
+    "शर्ट",
+    "साड़ी",
+    "जूते",
   ],
   education: [
     "education",
@@ -191,6 +245,11 @@ const SYSTEM_KEY_KEYWORDS: Record<string, readonly string[]> = {
     "கல்லூரி",
     "கட்டணம்",
     "புத்தகம்",
+    "स्कूल",
+    "कॉलेज",
+    "फीस",
+    "किताब",
+    "कोर्स",
   ],
   gifts_festivals: [
     "gift",
@@ -211,8 +270,27 @@ const SYSTEM_KEY_KEYWORDS: Record<string, readonly string[]> = {
     "பொங்கல்",
     "திருமணம்",
     "கோவில்",
+    "उपहार",
+    "गिफ्ट",
+    "त्योहार",
+    "दिवाली",
+    "होली",
+    "शादी",
+    "मंदिर",
   ],
-  loans: ["loan", "loans", "emi", "debt", "repay", "installment", "கடன்", "தவணை"],
+  loans: [
+    "loan",
+    "loans",
+    "emi",
+    "debt",
+    "repay",
+    "installment",
+    "கடன்",
+    "தவணை",
+    "लोन",
+    "ईएमआई",
+    "कर्ज",
+  ],
   salary_income: [
     "salary",
     "income",
@@ -230,6 +308,12 @@ const SYSTEM_KEY_KEYWORDS: Record<string, readonly string[]> = {
     "வருமானம்",
     "ஊதியம்",
     "போனஸ்",
+    "वेतन",
+    "सैलरी",
+    "तनख्वाह",
+    "बोनस",
+    "आय",
+    "कमाई",
   ],
 };
 
@@ -246,11 +330,19 @@ const INCOME_KEYWORDS = [
   "cashback",
   "dividend",
   "received",
+  "earned",
+  "credited",
   "சம்பளம்",
   "வருமானம்",
   "ஊதியம்",
   "போனஸ்",
   "பணம் வந்தது",
+  "वेतन",
+  "सैलरी",
+  "तनख्वाह",
+  "बोनस",
+  "आय",
+  "कमाई",
 ];
 
 function containsToken(haystackLower: string, keyword: string): boolean {
@@ -318,7 +410,7 @@ export function parseSmartBarInput(
     }
   }
 
-  // 2. Extract relative date words (English & Tamil)
+  // 2. Extract relative date words (English, Tamil & Hindi)
   if (!txDate) {
     const yesterdayPatterns = [
       /\byesterday\b/i,
@@ -326,6 +418,7 @@ export function parseSmartBarInput(
       /\bnetru\b/i,
       /\bnethu\b/i,
       /நேற்று/g,
+      /कल/g,
     ];
     for (const pat of yesterdayPatterns) {
       if (pat.test(working)) {
@@ -338,7 +431,7 @@ export function parseSmartBarInput(
   }
 
   if (!txDate) {
-    const todayPatterns = [/\btoday\b/i, /\btdy\b/i, /\bindru\b/i, /இன்று/g];
+    const todayPatterns = [/\btoday\b/i, /\btdy\b/i, /\bindru\b/i, /இன்று/g, /आज/g];
     for (const pat of todayPatterns) {
       if (pat.test(working)) {
         txDate = todayDate;
@@ -351,7 +444,7 @@ export function parseSmartBarInput(
 
   // 3. Extract monetary amount (must be unambiguous: exactly 1 numeric token)
   const amountRegex =
-    /(?:₹|\$|€|£|rs\.?|inr)?\s*(\d{1,9}(?:,\d{2,3})*(?:\.\d{1,2})?)\s*(?:₹|rs\.?|inr|ரூபாய்|ரூ)?/gi;
+    /(?:₹|\$|€|£|rs\.?|inr)?\s*(\d{1,9}(?:,\d{2,3})*(?:\.\d{1,2})?)\s*(?:₹|rs\.?|inr|rupees?|ரூபாய்|ரூ|रुपये|रुपए|रु\.?)?/gi;
   const numericMatches = [...working.matchAll(amountRegex)].filter(
     (m) => m[1] !== undefined
   );
@@ -375,9 +468,13 @@ export function parseSmartBarInput(
     unclearAmount = true;
   }
 
-  // Clean leftover currency words/symbols from remaining item text
+  // Clean leftover currency & conversational voice filler words from remaining item text
   working = working
-    .replace(/(?:^|\s)(?:₹|\$|€|£|rs\.?|inr|ரூபாய்|ரூ)(?=\s|$)/gi, " ")
+    .replace(
+      /(?:^|\s)(?:₹|\$|€|£|rs\.?|inr|rupees?|ரூபாய்|ரூ|रुपये|रुपए|रु\.?)(?=\s|$)/gi,
+      " "
+    )
+    .replace(/\b(?:spent|paid|bought|for|on|rupees?|bucks|earned|received)\b/gi, " ")
     .replace(/\s+/g, " ")
     .trim();
 

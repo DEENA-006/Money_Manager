@@ -19,6 +19,7 @@ export default async function SettingsPage() {
       initialSettings={ctx.settings}
       telegramFeatureEnabled={isTelegramRemindersEnabled()}
       telegramBotUsername={getTelegramBotUsername()}
+      canResetPinViaReauth={ctx.canResetPinViaReauth}
     />
   );
 }

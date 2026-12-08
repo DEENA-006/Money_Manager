@@ -123,12 +123,22 @@ describe("Two-user PostgreSQL Row Level Security verification (Phase 1 Core Logg
       path.resolve(process.cwd(), "supabase/migrations/0007_phase4_decision_tools.sql"),
       "utf8"
     );
+    const sql8 = fs.readFileSync(
+      path.resolve(process.cwd(), "supabase/migrations/0008_phase5_convenience.sql"),
+      "utf8"
+    );
+    const sql9 = fs.readFileSync(
+      path.resolve(process.cwd(), "supabase/migrations/0009_phase6_safety_sharing.sql"),
+      "utf8"
+    );
     await db.exec(sql1);
     await db.exec(sql3);
     await db.exec(sql4);
     await db.exec(sql5);
     await db.exec(sql6);
     await db.exec(sql7);
+    await db.exec(sql8);
+    await db.exec(sql9);
 
     await db.query(
       "INSERT INTO auth.users (id, email) VALUES ($1, $2), ($3, $4), ($5, $6)",
@@ -845,5 +855,370 @@ describe("Two-user PostgreSQL Row Level Security verification (Phase 1 Core Logg
         )
       )
     ).rejects.toThrow();
+  });
+
+  it("enforces owner-only RLS on receipts, max 3 receipts trigger, and import/merchant isolation", async () => {
+    const aCats = await asUser(USER_A, (run) =>
+      run("SELECT id, system_key FROM public.categories ORDER BY sort_order")
+    );
+    const foodId = String(
+      (aCats.rows.find((c) => c.system_key === "groceries") ?? aCats.rows[0]!).id
+    );
+
+    const { aTxId, aBatchId } = await asUser(USER_A, async (run) => {
+      const { rows: batchRows } = await run(
+        `INSERT INTO public.import_batches (user_id, source, file_name, added_count, skipped_count, needs_review_count)
+         VALUES ($1, 'excel_csv', 'december.xlsx', 1, 0, 0) RETURNING id`,
+        [USER_A.id]
+      );
+      const batchId = String(batchRows[0]!.id);
+
+      const { rows: txRows } = await run(
+        `INSERT INTO public.transactions (user_id, category_id, import_batch_id, type, amount, currency, item, tx_date, tx_at, is_private, source)
+         VALUES ($1, $2, $3, 'expense', 240.00, 'INR', 'Swiggy Dinner', '2026-12-07', '2026-12-07T12:00:00Z', false, 'import')
+         RETURNING id`,
+        [USER_A.id, foodId, batchId]
+      );
+      const txId = String(txRows[0]!.id);
+
+      await run(
+        `INSERT INTO public.merchant_category_mappings (user_id, normalized_merchant, category_id, type)
+         VALUES ($1, 'swiggy', $2, 'expense')`,
+        [USER_A.id, foodId]
+      );
+
+      for (let i = 1; i <= 3; i += 1) {
+        await run(
+          `INSERT INTO public.transaction_receipts (transaction_id, user_id, storage_path, file_name, mime_type, file_size)
+           VALUES ($1, $2, $3, $4, 'image/webp', 120000)`,
+          [
+            txId,
+            USER_A.id,
+            `${USER_A.id}/${txId}/receipt-${i}.webp`,
+            `receipt-${i}.webp`,
+          ]
+        );
+      }
+
+      return { aTxId: txId, aBatchId: batchId };
+    });
+
+    // 4th receipt for same transaction is rejected by database trigger
+    await expect(
+      asUser(USER_A, (run) =>
+        run(
+          `INSERT INTO public.transaction_receipts (transaction_id, user_id, storage_path, file_name, mime_type, file_size)
+           VALUES ($1, $2, $3, 'receipt-4.webp', 'image/webp', 120000)`,
+          [aTxId, USER_A.id, `${USER_A.id}/${aTxId}/receipt-4.webp`]
+        )
+      )
+    ).rejects.toThrow(/Maximum 3 receipts/);
+
+    // Invalid cross-user storage path prefix is rejected by CHECK constraint
+    await expect(
+      asUser(USER_B, (run) =>
+        run(
+          `INSERT INTO public.transaction_receipts (transaction_id, user_id, storage_path, file_name, mime_type, file_size)
+           VALUES ($1, $2, $3, 'evil.webp', 'image/webp', 1000)`,
+          [aTxId, USER_B.id, `${USER_A.id}/${aTxId}/evil.webp`]
+        )
+      )
+    ).rejects.toThrow();
+
+    // User B cannot view, update, or delete User A's receipts, import_batches, or merchant mappings
+    await asUser(USER_B, async (run) => {
+      for (const tbl of [
+        "transaction_receipts",
+        "import_batches",
+        "merchant_category_mappings",
+      ]) {
+        const { rows } = await run(`SELECT id FROM public.${tbl}`);
+        expect(rows, `User B saw ${tbl}`).toHaveLength(0);
+      }
+
+      const delBatch = await run(
+        "DELETE FROM public.import_batches WHERE id = $1 RETURNING id",
+        [aBatchId]
+      );
+      expect(delBatch.rows).toHaveLength(0);
+
+      const delReceipt = await run(
+        "DELETE FROM public.transaction_receipts WHERE transaction_id = $1 RETURNING id",
+        [aTxId]
+      );
+      expect(delReceipt.rows).toHaveLength(0);
+    });
+  });
+
+  it("strictly isolates app_lock_credentials and user_backups across 3 users (Phase 6)", async () => {
+    await asUser(USER_A, async (run) => {
+      await run(
+        `UPDATE public.settings
+         SET app_lock_enabled = true,
+             app_lock_pin_hash = 'scrypt$salt$hash',
+             app_lock_timeout_seconds = 60,
+             weekly_backup_enabled = true
+         WHERE user_id = $1`,
+        [USER_A.id]
+      );
+      await run(
+        `INSERT INTO public.app_lock_credentials (user_id, credential_id, public_key, device_label)
+         VALUES ($1, 'cred-user-a-1', 'c3BraS1h', 'Pixel Phone')`,
+        [USER_A.id]
+      );
+      await run(
+        `INSERT INTO public.user_backups (user_id, source, storage_path, file_name, file_size)
+         VALUES ($1, 'manual', $2, 'backup-a.json', 2048)`,
+        [USER_A.id, `${USER_A.id}/backup-a.json`]
+      );
+    });
+
+    for (const outsider of [USER_B, USER_C]) {
+      await asUser(outsider, async (run) => {
+        const creds = await run("SELECT id FROM public.app_lock_credentials");
+        expect(creds.rows).toHaveLength(0);
+
+        const backups = await run("SELECT id FROM public.user_backups");
+        expect(backups.rows).toHaveLength(0);
+
+        const delCred = await run(
+          "DELETE FROM public.app_lock_credentials WHERE user_id = $1 RETURNING id",
+          [USER_A.id]
+        );
+        expect(delCred.rows).toHaveLength(0);
+
+        const delBackup = await run(
+          "DELETE FROM public.user_backups WHERE user_id = $1 RETURNING id",
+          [USER_A.id]
+        );
+        expect(delBackup.rows).toHaveLength(0);
+      });
+    }
+  });
+
+  it("enforces Household Mode sharing, private hiding, shared activity log, member SQL parity, and immediate removal loss across 3 users (Phase 6)", async () => {
+    const { hhId, inviteId, aFoodId, aSharedTxId } = await asUser(
+      USER_A,
+      async (run) => {
+        const { rows: hhRows } = await run(
+          `INSERT INTO public.households (user_id, name, currency)
+         VALUES ($1, 'Home & Family', 'INR') RETURNING id`,
+          [USER_A.id]
+        );
+        const householdId = String(hhRows[0]!.id);
+
+        const { rows: invRows } = await run(
+          `INSERT INTO public.household_invitations (household_id, user_id, invited_email, role, status, token_hash)
+         VALUES ($1, $2, $3, 'member', 'pending', 'hash-inv-1') RETURNING id`,
+          [householdId, USER_A.id, USER_B.email]
+        );
+        const invitationId = String(invRows[0]!.id);
+
+        const { rows: cats } = await run(
+          "SELECT id, system_key FROM public.categories WHERE user_id = $1",
+          [USER_A.id]
+        );
+        const foodId = String(
+          (cats.find((c) => c.system_key === "food") ?? cats[0]!).id
+        );
+
+        // Shared non-private entry by Owner A
+        const { rows: sharedRows } = await run(
+          `INSERT INTO public.transactions (user_id, household_id, category_id, type, amount, currency, item, tx_date, tx_at, is_private, source)
+         VALUES ($1, $2, $3, 'expense', 250.00, 'INR', 'Shared Rice', '2026-12-19', '2026-12-19T08:00:00Z', false, 'manual')
+         RETURNING id`,
+          [USER_A.id, householdId, foodId]
+        );
+
+        // Private entry by Owner A (even if linked to household_id, is_private=true must NEVER leak to B)
+        await run(
+          `INSERT INTO public.transactions (user_id, household_id, category_id, type, amount, currency, item, tx_date, tx_at, is_private, source)
+         VALUES ($1, $2, $3, 'expense', 900.00, 'INR', 'Private Gift', '2026-12-19', '2026-12-19T09:00:00Z', true, 'manual')`,
+          [USER_A.id, householdId, foodId]
+        );
+
+        // Shared budget and shared goal by Owner A
+        await run(
+          `INSERT INTO public.budgets (user_id, household_id, category_id, amount, period, is_private)
+         VALUES ($1, $2, NULL, 12000.00, 'monthly', false)`,
+          [USER_A.id, householdId]
+        );
+        await run(
+          `INSERT INTO public.savings_goals (user_id, household_id, name, goal_type, target_amount, current_amount, is_private)
+         VALUES ($1, $2, 'Family Emergency Fund', 'emergency_fund', 50000.00, 10000.00, false)`,
+          [USER_A.id, householdId]
+        );
+
+        return {
+          hhId: householdId,
+          inviteId: invitationId,
+          aFoodId: foodId,
+          aSharedTxId: String(sharedRows[0]!.id),
+        };
+      }
+    );
+
+    // Unrelated 3rd user C sees zero household records, invitations, or activity
+    await asUser(USER_C, async (run) => {
+      for (const tbl of [
+        "households",
+        "household_members",
+        "household_invitations",
+        "household_activity_log",
+      ]) {
+        const { rows } = await run(`SELECT id FROM public.${tbl}`);
+        expect(rows, `Outsider C should not see ${tbl}`).toHaveLength(0);
+      }
+      const profs = await run("SELECT user_id FROM public.profiles");
+      expect(profs.rows.map((r) => String(r.user_id))).toEqual([USER_C.id]);
+    });
+
+    // User B accepts the invitation and adds shared + private transactions
+    await asUser(USER_B, async (run) => {
+      const { rows: joinedRows } = await run(
+        "SELECT public.respond_household_invitation($1, 'accepted') AS hh",
+        [inviteId]
+      );
+      expect(String(joinedRows[0]!.hh)).toBe(hhId);
+
+      const { rows: bCats } = await run(
+        "SELECT id FROM public.categories WHERE user_id = $1 LIMIT 1",
+        [USER_B.id]
+      );
+      const bCatId = String(bCats[0]!.id);
+
+      await run(
+        `INSERT INTO public.transactions (user_id, household_id, category_id, type, amount, currency, item, tx_date, tx_at, is_private, source)
+         VALUES ($1, $2, $3, 'expense', 150.00, 'INR', 'Shared Bus', '2026-12-19', '2026-12-19T10:00:00Z', false, 'manual')`,
+        [USER_B.id, hhId, bCatId]
+      );
+      await run(
+        `INSERT INTO public.transactions (user_id, household_id, category_id, type, amount, currency, item, tx_date, tx_at, is_private, source)
+         VALUES ($1, $2, $3, 'expense', 400.00, 'INR', 'Private Spa', '2026-12-19', '2026-12-19T11:00:00Z', true, 'manual')`,
+        [USER_B.id, hhId, bCatId]
+      );
+
+      // Co-member visibility checks
+      const { rows: visibleTx } = await run(
+        "SELECT item FROM public.transactions WHERE tx_date = '2026-12-19'"
+      );
+      const visibleItems = visibleTx.map((r) => String(r.item));
+      expect(visibleItems).toContain("Shared Rice");
+      expect(visibleItems).toContain("Shared Bus");
+      expect(visibleItems).toContain("Private Spa");
+      expect(visibleItems).not.toContain("Private Gift");
+
+      // Activity log must include ONLY non-private shared events (never Private Gift / Private Spa)
+      const { rows: acts } = await run(
+        "SELECT entity_type, action, summary FROM public.household_activity_log WHERE household_id = $1",
+        [hhId]
+      );
+      const actSummaries = acts.map((a) => String(a.summary ?? ""));
+      expect(actSummaries.some((s) => s.includes("Shared Rice"))).toBe(true);
+      expect(actSummaries.some((s) => s.includes("Shared Bus"))).toBe(true);
+      expect(actSummaries.some((s) => s.includes("Private Gift"))).toBe(false);
+      expect(actSummaries.some((s) => s.includes("Private Spa"))).toBe(false);
+
+      // Member B CANNOT edit or delete Owner A's shared transaction, budget, or goal
+      const updA = await run(
+        "UPDATE public.transactions SET amount = 9999.00 WHERE id = $1 RETURNING id",
+        [aSharedTxId]
+      );
+      expect(updA.rows).toHaveLength(0);
+      const delBudgetA = await run(
+        "DELETE FROM public.budgets WHERE user_id = $1 RETURNING id",
+        [USER_A.id]
+      );
+      expect(delBudgetA.rows).toHaveLength(0);
+
+      // User B sees Owner A's shared budget & goal
+      const { rows: seenBudgets } = await run(
+        "SELECT user_id FROM public.budgets WHERE household_id = $1",
+        [hhId]
+      );
+      expect(seenBudgets).toHaveLength(1);
+      const { rows: seenGoals } = await run(
+        "SELECT name FROM public.savings_goals WHERE household_id = $1",
+        [hhId]
+      );
+      expect(seenGoals.map((g) => String(g.name))).toContain("Family Emergency Fund");
+
+      // SQL summary parity for Dec 19 as User B ("all" = 250 + 150 + 400 = 800; filtering User A = 250)
+      const { rows: sumAllB } = await run(
+        "SELECT total_out::text FROM public.fn_period_summary_member('2026-12-19', '2026-12-19', NULL)"
+      );
+      const { rows: histAllB } = await run(
+        "SELECT total_out::text FROM public.fn_history_summary_member('2026-12-19', '2026-12-19', NULL, NULL, NULL, NULL, NULL)"
+      );
+      expect(Number(sumAllB[0]!.total_out)).toBe(800);
+      expect(Number(histAllB[0]!.total_out)).toBe(800);
+
+      const { rows: sumOnlyAByB } = await run(
+        "SELECT total_out::text FROM public.fn_period_summary_member('2026-12-19', '2026-12-19', $1)",
+        [USER_A.id]
+      );
+      const { rows: histOnlyAByB } = await run(
+        "SELECT total_out::text FROM public.fn_history_summary_member('2026-12-19', '2026-12-19', NULL, NULL, NULL, NULL, $1)",
+        [USER_A.id]
+      );
+      expect(Number(sumOnlyAByB[0]!.total_out)).toBe(250);
+      expect(Number(histOnlyAByB[0]!.total_out)).toBe(250);
+    });
+
+    // User A also validates member SQL parity for All (A shared 250 + A private 900 + B shared 150 = 1300)
+    // and marking Shared Rice private erases its activity log entry
+    await asUser(USER_A, async (run) => {
+      const { rows: sumAllA } = await run(
+        "SELECT total_out::text FROM public.fn_period_summary_member('2026-12-19', '2026-12-19', NULL)"
+      );
+      const { rows: histAllA } = await run(
+        "SELECT total_out::text FROM public.fn_history_summary_member('2026-12-19', '2026-12-19', NULL, NULL, NULL, NULL, NULL)"
+      );
+      expect(Number(sumAllA[0]!.total_out)).toBe(1300);
+      expect(Number(histAllA[0]!.total_out)).toBe(1300);
+
+      await run(
+        "UPDATE public.transactions SET is_private = true, category_id = $1 WHERE id = $2",
+        [aFoodId, aSharedTxId]
+      );
+      const { rows: remainingSharedRiceActs } = await run(
+        "SELECT id FROM public.household_activity_log WHERE entity_id = $1",
+        [aSharedTxId]
+      );
+      expect(remainingSharedRiceActs).toHaveLength(0);
+
+      // Owner A removes User B
+      await run(
+        "DELETE FROM public.household_members WHERE household_id = $1 AND user_id = $2",
+        [hhId, USER_B.id]
+      );
+    });
+
+    // User B immediately loses access to household transactions, budgets, goals, and activity log
+    await asUser(USER_B, async (run) => {
+      const { rows: bSet } = await run(
+        "SELECT active_household_id FROM public.settings WHERE user_id = $1",
+        [USER_B.id]
+      );
+      expect(bSet[0]!.active_household_id).toBeNull();
+
+      const { rows: txSeen } = await run(
+        "SELECT id FROM public.transactions WHERE user_id = $1 AND household_id = $2",
+        [USER_A.id, hhId]
+      );
+      expect(txSeen).toHaveLength(0);
+
+      const { rows: bSeen } = await run(
+        "SELECT id FROM public.budgets WHERE user_id = $1 AND household_id = $2",
+        [USER_A.id, hhId]
+      );
+      expect(bSeen).toHaveLength(0);
+
+      const { rows: actSeen } = await run(
+        "SELECT id FROM public.household_activity_log WHERE household_id = $1",
+        [hhId]
+      );
+      expect(actSeen).toHaveLength(0);
+    });
   });
 });

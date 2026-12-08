@@ -98,11 +98,16 @@ export function GoalsClient({
     [workspace.goals, workspace.loading, initialDecisions]
   );
 
+  const canShareWithHousehold = Boolean(
+    effectiveSettings?.active_household_id || workspace.householdMembers.length > 0
+  );
+
   const [goalType, setGoalType] = React.useState<GoalTypeSuggestion>("savings");
   const [goalName, setGoalName] = React.useState("");
   const [targetAmount, setTargetAmount] = React.useState("");
   const [savedAmount, setSavedAmount] = React.useState("0");
   const [targetDate, setTargetDate] = React.useState("");
+  const [shareWithHousehold, setShareWithHousehold] = React.useState(false);
   const [savingGoal, setSavingGoal] = React.useState(false);
   const [goalError, setGoalError] = React.useState<string | null>(null);
 
@@ -214,6 +219,7 @@ export function GoalsClient({
           target_amount: targetAmount.trim(),
           current_amount: savedAmount.trim() || "0",
           target_date: targetDate || null,
+          share_with_household: canShareWithHousehold && shareWithHousehold,
         }),
       });
       const json = (await res.json()) as { goal?: SavingsGoalRecord; error?: string };
@@ -507,6 +513,18 @@ export function GoalsClient({
                   />
                 </div>
 
+                {canShareWithHousehold && (
+                  <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-xs font-medium text-foreground">
+                    <input
+                      type="checkbox"
+                      checked={shareWithHousehold}
+                      onChange={(e) => setShareWithHousehold(e.target.checked)}
+                      className="size-4 accent-primary"
+                    />
+                    <span>{t("decisions.shareWithHousehold")}</span>
+                  </label>
+                )}
+
                 {goalError && (
                   <p role="alert" className="text-xs font-medium text-destructive">
                     {goalError}
@@ -552,6 +570,11 @@ export function GoalsClient({
                               <span className="rounded-full bg-accent px-2 py-0.5 text-[10px] font-semibold text-accent-foreground">
                                 {t(`decisions.goalTypes.${goal.goal_type}`)}
                               </span>
+                              {goal.household_id && (
+                                <span className="rounded-full bg-accent px-2 py-0.5 text-[10px] font-semibold text-accent-foreground">
+                                  {t("decisions.sharedHouseholdBadge")}
+                                </span>
+                              )}
                               {p.isCompleted && (
                                 <span className="rounded-full bg-income-muted px-2 py-0.5 text-[10px] font-semibold text-income">
                                   {t("decisions.goalCompletedBadge")}
@@ -592,14 +615,16 @@ export function GoalsClient({
                             </p>
                           </div>
 
-                          <button
-                            type="button"
-                            onClick={() => void handleDeleteGoal(goal.id)}
-                            aria-label={`${t("common.delete")} ${goal.name}`}
-                            className="flex size-11 cursor-pointer items-center justify-center rounded-xl border border-border text-muted-foreground hover:bg-muted hover:text-destructive"
-                          >
-                            <Trash2 className="size-4" aria-hidden="true" />
-                          </button>
+                          {goal.user_id === userId && (
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteGoal(goal.id)}
+                              aria-label={`${t("common.delete")} ${goal.name}`}
+                              className="flex size-11 cursor-pointer items-center justify-center rounded-xl border border-border text-muted-foreground hover:bg-muted hover:text-destructive"
+                            >
+                              <Trash2 className="size-4" aria-hidden="true" />
+                            </button>
+                          )}
                         </div>
 
                         <div className="mt-2.5 h-2.5 w-full overflow-hidden rounded-full bg-muted">
@@ -609,31 +634,33 @@ export function GoalsClient({
                           />
                         </div>
 
-                        {/* Inline Transfer to Goal */}
-                        <div className="mt-3 flex flex-wrap items-center gap-2">
-                          <input
-                            type="text"
-                            inputMode="decimal"
-                            aria-label={`${t("decisions.contributeLabel")} ${goal.name}`}
-                            value={contribInputs[goal.id] ?? ""}
-                            onChange={(e) =>
-                              setContribInputs((prev) => ({
-                                ...prev,
-                                [goal.id]: e.target.value,
-                              }))
-                            }
-                            placeholder={t("decisions.contributeAmountPlaceholder")}
-                            className="min-h-11 w-32 flex-1 rounded-xl border border-input bg-background px-3 font-mono text-xs text-foreground sm:flex-initial"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => void handleContribute(goal.id)}
-                            className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl bg-accent px-3.5 text-xs font-semibold text-accent-foreground hover:opacity-90"
-                          >
-                            <ArrowRightLeft className="size-3.5" aria-hidden="true" />
-                            <span>{t("decisions.contributeButton")}</span>
-                          </button>
-                        </div>
+                        {/* Inline Transfer to Goal (author only per household edit rule) */}
+                        {goal.user_id === userId && (
+                          <div className="mt-3 flex flex-wrap items-center gap-2">
+                            <input
+                              type="text"
+                              inputMode="decimal"
+                              aria-label={`${t("decisions.contributeLabel")} ${goal.name}`}
+                              value={contribInputs[goal.id] ?? ""}
+                              onChange={(e) =>
+                                setContribInputs((prev) => ({
+                                  ...prev,
+                                  [goal.id]: e.target.value,
+                                }))
+                              }
+                              placeholder={t("decisions.contributeAmountPlaceholder")}
+                              className="min-h-11 w-32 flex-1 rounded-xl border border-input bg-background px-3 font-mono text-xs text-foreground sm:flex-initial"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => void handleContribute(goal.id)}
+                              className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl bg-accent px-3.5 text-xs font-semibold text-accent-foreground hover:opacity-90"
+                            >
+                              <ArrowRightLeft className="size-3.5" aria-hidden="true" />
+                              <span>{t("decisions.contributeButton")}</span>
+                            </button>
+                          </div>
+                        )}
                       </li>
                     );
                   })}

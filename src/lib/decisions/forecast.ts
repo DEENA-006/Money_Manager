@@ -45,6 +45,8 @@ export interface DecisionInsightItem {
   id: string;
   kind:
     | "top_category"
+    | "cut_third_savings"
+    | "spend_comparison"
     | "budget_over"
     | "budget_warn"
     | "due_soon"
@@ -274,6 +276,7 @@ export function buildDecisionInsights({
   billsDues,
   plannedExpenses,
   todayDate,
+  prevMonthExpenseMinor,
   currency = "INR",
   numberFormat = "auto",
   locale = "en",
@@ -292,6 +295,7 @@ export function buildDecisionInsights({
   billsDues: BillDueRecord[];
   plannedExpenses: PlannedExpenseRecord[];
   todayDate: string;
+  prevMonthExpenseMinor?: bigint;
   currency?: string;
   numberFormat?: NumberFormatMode;
   locale?: AppLocale;
@@ -362,7 +366,7 @@ export function buildDecisionInsights({
     });
   }
 
-  // 3. Top spending category share
+  // 3. Top spending category share + 1/3 reduction rule-based savings
   if (categorySpend.slices.length > 0) {
     const top = categorySpend.slices[0]!;
     insights.push({
@@ -375,6 +379,64 @@ export function buildDecisionInsights({
       href: "/analytics",
       tone: "info",
     });
+
+    const savedMinor = top.amountMinor / BigInt(3);
+    if (savedMinor > BigInt(0)) {
+      insights.push({
+        id: `cut-third-${top.categoryId}`,
+        kind: "cut_third_savings",
+        title: t("dashboard.insights.cutThirdSavings", {
+          category: top.label,
+          amount: formatCurrency(top.amountDecimal, {
+            currency,
+            numberFormat,
+            locale,
+          }),
+          saved: formatCurrency(minorToDecimalString(savedMinor, currency), {
+            currency,
+            numberFormat,
+            locale,
+          }),
+        }),
+        href: "/budget",
+        tone: "info",
+      });
+    }
+  }
+
+  // 3b. Plain-language month-over-month spend change
+  if (
+    prevMonthExpenseMinor !== undefined &&
+    prevMonthExpenseMinor > BigInt(0) &&
+    forecast.actualExpenseMinor > BigInt(0) &&
+    forecast.actualExpenseMinor !== prevMonthExpenseMinor
+  ) {
+    const isHigher = forecast.actualExpenseMinor > prevMonthExpenseMinor;
+    const deltaMinor = isHigher
+      ? subtractMinor(forecast.actualExpenseMinor, prevMonthExpenseMinor)
+      : subtractMinor(prevMonthExpenseMinor, forecast.actualExpenseMinor);
+    const pct = Number((deltaMinor * BigInt(100)) / prevMonthExpenseMinor);
+    if (pct >= 5) {
+      insights.push({
+        id: "spend-comparison",
+        kind: "spend_comparison",
+        title: t(
+          isHigher
+            ? "dashboard.insights.spendUpVsLastMonth"
+            : "dashboard.insights.spendDownVsLastMonth",
+          {
+            pct,
+            amount: formatCurrency(minorToDecimalString(deltaMinor, currency), {
+              currency,
+              numberFormat,
+              locale,
+            }),
+          }
+        ),
+        href: "/analytics",
+        tone: isHigher ? "warn" : "positive",
+      });
+    }
   }
 
   // 4. Safe to spend per day estimate

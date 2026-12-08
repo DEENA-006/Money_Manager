@@ -22,6 +22,7 @@ export const budgetUpsertSchema = z.object({
   alert_80_enabled: z.boolean().optional().default(true),
   alert_100_enabled: z.boolean().optional().default(true),
   is_private: z.boolean().optional().default(false),
+  share_with_household: z.boolean().optional().default(false),
 });
 
 export const budgetPatchSchema = z.object({
@@ -47,6 +48,7 @@ export const goalCreateSchema = z.object({
   target_date: isoDateSchema.nullable().optional().default(null),
   leftover_split_pct: z.coerce.number().min(0).max(100).optional().default(0),
   is_private: z.boolean().optional().default(false),
+  share_with_household: z.boolean().optional().default(false),
 });
 
 export const goalPatchSchema = z.object({

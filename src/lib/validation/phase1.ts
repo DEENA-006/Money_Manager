@@ -83,6 +83,7 @@ export const transactionCreateSchema = z.object({
   need_want: needWantSchema.nullable().optional(),
   is_private: z.boolean().optional().default(false),
   source: transactionSourceSchema.optional().default("manual"),
+  import_batch_id: uuidSchema.nullable().optional(),
   confirm_duplicate: z.boolean().optional().default(false),
   updated_at: z.string().datetime().optional(),
 });
@@ -242,6 +243,7 @@ export const settingsPatchSchema = z.object({
   budget_alerts_enabled: z.boolean().optional(),
   due_reminders_enabled: z.boolean().optional(),
   due_reminder_days_before: z.array(z.number().int().min(0).max(30)).max(6).optional(),
+  weekly_backup_enabled: z.boolean().optional(),
   week_start_day: z.enum(["sunday", "monday", "saturday"]).optional(),
   theme: z.enum(["light", "dark", "system"]).optional(),
   palette: z.enum(["green", "gold"]).optional(),
@@ -283,6 +285,7 @@ export const historyQuerySchema = z.object({
   categoryId: uuidSchema.optional(),
   type: transactionTypeSchema.optional(),
   needWant: needWantSchema.optional(),
+  memberId: z.string().trim().max(64).optional(),
   offset: z.coerce.number().int().min(0).max(50000).default(0),
   limit: z.coerce.number().int().min(1).max(100).default(25),
 });
@@ -301,6 +304,7 @@ export const syncOperationSchema = z.discriminatedUnion("entity", [
       household_id: uuidSchema.nullable().optional(),
       category_id: uuidSchema.nullable().optional(),
       goal_id: uuidSchema.nullable().optional(),
+      import_batch_id: uuidSchema.nullable().optional(),
       type: transactionTypeSchema,
       amount: positiveMoneySchema,
       currency: z.string().trim().min(3).max(6).optional(),

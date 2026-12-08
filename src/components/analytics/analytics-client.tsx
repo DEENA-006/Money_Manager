@@ -41,8 +41,10 @@ import {
   buildSixMonthSeriesFromMonthlySql,
   computeMonthOverMonthChange,
   computeSavingsRate,
+  filterTransactionsByMember,
   shiftMonthKey,
   type DailyInOutPoint,
+  type MemberFilterValue,
   type MonthOverMonthChange,
   type MonthlyBalancePoint,
   type PeriodMode,
@@ -69,6 +71,7 @@ import {
 import { MonthlySpendCard } from "@/components/dashboard/monthly-spend-card";
 import { PeriodControls } from "@/components/analytics/period-controls";
 import { NeedsWantsCard } from "@/components/analytics/needs-wants-card";
+import { MemberFilterBar } from "@/components/household/member-filter-bar";
 import { FloatingAddButton } from "@/components/transactions/floating-add-button";
 import { QuickAddSheet } from "@/components/transactions/quick-add-sheet";
 import { cn } from "@/lib/utils";
@@ -168,11 +171,23 @@ export function AnalyticsClient({
 
   const [periodMode, setPeriodMode] = React.useState<PeriodMode>("month");
   const [anchorDate, setAnchorDate] = React.useState<string>(todayDate);
+  const [memberFilter, setMemberFilter] = React.useState<MemberFilterValue>("all");
   const [remoteCache, setRemoteCache] = React.useState<
     Record<string, AnalyticsPeriodApiPayload>
   >({});
 
-  const cacheKey = `${periodMode}:${anchorDate}:${weekStartDay}`;
+  const isMultiMemberHousehold = workspace.householdMembers.length > 1;
+  const filteredTransactions = React.useMemo(
+    () =>
+      filterTransactionsByMember(activeTransactions, {
+        viewerUserId: userId,
+        memberFilter,
+      }),
+    [activeTransactions, userId, memberFilter]
+  );
+  const effectiveSummaryCache = isMultiMemberHousehold ? null : activeSummaries;
+
+  const cacheKey = `${periodMode}:${anchorDate}:${weekStartDay}:${memberFilter}`;
   const viewModel = React.useMemo(
     () =>
       buildPeriodViewModel({
@@ -183,8 +198,8 @@ export function AnalyticsClient({
         currency,
         locale,
         uncategorizedLabel: t("categories.others"),
-        summaryCache: activeSummaries,
-        transactions: activeTransactions,
+        summaryCache: effectiveSummaryCache,
+        transactions: filteredTransactions,
         categories: activeCategories,
         pendingTransactionCount: workspace.pendingTransactionCount,
       }),
@@ -196,14 +211,14 @@ export function AnalyticsClient({
       currency,
       locale,
       t,
-      activeSummaries,
-      activeTransactions,
+      effectiveSummaryCache,
+      filteredTransactions,
       activeCategories,
       workspace.pendingTransactionCount,
     ]
   );
 
-  // Fetch exact Day timeline or out-of-cache server SQL periods cleanly when online
+  // Fetch exact Day timeline, out-of-cache SQL periods, or household member periods when online
   React.useEffect(() => {
     const needsDayTimeline =
       periodMode === "day" &&
@@ -212,16 +227,27 @@ export function AnalyticsClient({
       !remoteCache[cacheKey];
     const needsOutOfWindowFetch =
       !viewModel.usesServerSummary &&
-      Boolean(activeSummaries) &&
+      Boolean(effectiveSummaryCache) &&
+      isOnline &&
+      workspace.pendingTransactionCount === 0 &&
+      !remoteCache[cacheKey];
+    const needsHouseholdMemberFetch =
+      isMultiMemberHousehold &&
       isOnline &&
       workspace.pendingTransactionCount === 0 &&
       !remoteCache[cacheKey];
 
-    if (!needsDayTimeline && !needsOutOfWindowFetch) return;
+    if (!needsDayTimeline && !needsOutOfWindowFetch && !needsHouseholdMemberFetch) {
+      return;
+    }
     if (typeof fetch === "undefined") return;
 
     let active = true;
-    const sp = new URLSearchParams({ mode: periodMode, anchor: anchorDate });
+    const sp = new URLSearchParams({
+      mode: periodMode,
+      anchor: anchorDate,
+      memberId: memberFilter,
+    });
     void fetch(`/api/analytics?${sp.toString()}`, { cache: "no-store" })
       .then((res) => (res.ok ? res.json() : null))
       .then((body: AnalyticsPeriodApiPayload | null) => {
@@ -238,12 +264,14 @@ export function AnalyticsClient({
   }, [
     periodMode,
     anchorDate,
+    memberFilter,
+    isMultiMemberHousehold,
     isOnline,
     workspace.pendingTransactionCount,
     remoteCache,
     cacheKey,
     viewModel.usesServerSummary,
-    activeSummaries,
+    effectiveSummaryCache,
   ]);
 
   const remoteOverride =
@@ -373,7 +401,7 @@ export function AnalyticsClient({
         b.tx_at.localeCompare(a.tx_at)
       );
     }
-    return activeTransactions
+    return filteredTransactions
       .filter(
         (tx) =>
           !tx.deleted_at &&
@@ -381,7 +409,7 @@ export function AnalyticsClient({
           tx.tx_date <= viewModel.bounds.endDate
       )
       .sort((a, b) => b.tx_at.localeCompare(a.tx_at));
-  }, [periodMode, remoteOverride, activeTransactions, viewModel.bounds]);
+  }, [periodMode, remoteOverride, filteredTransactions, viewModel.bounds]);
 
   const categoryMap = React.useMemo(
     () => new Map(activeCategories.map((c) => [c.id, c])),
@@ -390,7 +418,9 @@ export function AnalyticsClient({
 
   const historyLink = `/history?startDate=${encodeURIComponent(
     viewModel.bounds.startDate
-  )}&endDate=${encodeURIComponent(viewModel.bounds.endDate)}`;
+  )}&endDate=${encodeURIComponent(viewModel.bounds.endDate)}${
+    memberFilter !== "all" ? `&memberId=${encodeURIComponent(memberFilter)}` : ""
+  }`;
 
   const incomeVsExpenseBars = React.useMemo(
     () => [
@@ -447,7 +477,7 @@ export function AnalyticsClient({
           </Link>
         </div>
 
-        {/* Shared Period Switcher */}
+        {/* Shared Period Switcher + Household Member Filter */}
         <PeriodControls
           mode={periodMode}
           anchorDate={anchorDate}
@@ -457,6 +487,14 @@ export function AnalyticsClient({
           onModeChange={setPeriodMode}
           onAnchorChange={setAnchorDate}
         />
+        {isMultiMemberHousehold && (
+          <MemberFilterBar
+            members={workspace.householdMembers}
+            currentUserId={userId}
+            value={memberFilter}
+            onChange={setMemberFilter}
+          />
+        )}
 
         {/* Period Summary KPI Strip (exact parity with / and /history) */}
         <section

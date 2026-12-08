@@ -120,18 +120,27 @@ export function BudgetClient({
     [activeCategories]
   );
 
-  const { totalExpenseMinor, byCategory } = React.useMemo(
+  const isMultiMemberHousehold = workspace.householdMembers.length > 1;
+  const canShareWithHousehold = Boolean(
+    effectiveSettings?.active_household_id || workspace.householdMembers.length > 0
+  );
+
+  const personalExpenseSplit = React.useMemo(
     () =>
       computeMonthlyExpenseByCategory({
-        transactions: activeTransactions,
+        transactions: isMultiMemberHousehold
+          ? activeTransactions.filter((tx) => tx.user_id === userId)
+          : activeTransactions,
         categories: activeCategories,
-        summaryCache: activeSummaries,
+        summaryCache: isMultiMemberHousehold ? null : activeSummaries,
         monthKey: currentMonthKey,
         currency,
         pendingTransactionCount: workspace.pendingTransactionCount,
       }),
     [
+      isMultiMemberHousehold,
       activeTransactions,
+      userId,
       activeCategories,
       activeSummaries,
       currentMonthKey,
@@ -140,33 +149,75 @@ export function BudgetClient({
     ]
   );
 
-  const progressList = React.useMemo(
+  const householdExpenseSplit = React.useMemo(
     () =>
-      computeBudgetProgressList({
-        budgets: activeBudgets,
+      computeMonthlyExpenseByCategory({
+        transactions: activeTransactions,
         categories: activeCategories,
-        totalExpenseMinor,
-        byCategory,
+        summaryCache: isMultiMemberHousehold ? null : activeSummaries,
+        monthKey: currentMonthKey,
         currency,
-        locale,
-        overallLabel: t("decisions.overallBudgetLabel"),
-        uncategorizedLabel: t("categories.others"),
+        pendingTransactionCount: workspace.pendingTransactionCount,
       }),
     [
-      activeBudgets,
+      activeTransactions,
       activeCategories,
-      totalExpenseMinor,
-      byCategory,
+      isMultiMemberHousehold,
+      activeSummaries,
+      currentMonthKey,
       currency,
-      locale,
-      t,
+      workspace.pendingTransactionCount,
     ]
   );
+
+  const budgetById = React.useMemo(
+    () => new Map(activeBudgets.map((b) => [b.id, b])),
+    [activeBudgets]
+  );
+
+  const progressList = React.useMemo(() => {
+    const personalBudgets = activeBudgets.filter((b) => !b.household_id);
+    const sharedBudgets = activeBudgets.filter((b) => Boolean(b.household_id));
+    const personalItems = computeBudgetProgressList({
+      budgets: personalBudgets,
+      categories: activeCategories,
+      totalExpenseMinor: personalExpenseSplit.totalExpenseMinor,
+      byCategory: personalExpenseSplit.byCategory,
+      currency,
+      locale,
+      overallLabel: t("decisions.overallBudgetLabel"),
+      uncategorizedLabel: t("categories.others"),
+    });
+    const sharedItems = computeBudgetProgressList({
+      budgets: sharedBudgets,
+      categories: activeCategories,
+      totalExpenseMinor: householdExpenseSplit.totalExpenseMinor,
+      byCategory: householdExpenseSplit.byCategory,
+      currency,
+      locale,
+      overallLabel: t("decisions.overallBudgetLabel"),
+      uncategorizedLabel: t("categories.others"),
+    });
+    return [...personalItems, ...sharedItems].sort((a, b) => {
+      if (a.isOverall !== b.isOverall) return a.isOverall ? -1 : 1;
+      if (b.percentage !== a.percentage) return b.percentage - a.percentage;
+      return a.label.localeCompare(b.label);
+    });
+  }, [
+    activeBudgets,
+    activeCategories,
+    personalExpenseSplit,
+    householdExpenseSplit,
+    currency,
+    locale,
+    t,
+  ]);
 
   const [scopeCatId, setScopeCatId] = React.useState<string>("__overall__");
   const [limitAmount, setLimitAmount] = React.useState("");
   const [alert80, setAlert80] = React.useState(true);
   const [alert100, setAlert100] = React.useState(true);
+  const [shareWithHousehold, setShareWithHousehold] = React.useState(false);
   const [savingBudget, setSavingBudget] = React.useState(false);
   const [budgetError, setBudgetError] = React.useState<string | null>(null);
 
@@ -196,6 +247,7 @@ export function BudgetClient({
           period: "monthly",
           alert_80_enabled: alert80,
           alert_100_enabled: alert100,
+          share_with_household: canShareWithHousehold && shareWithHousehold,
         }),
       });
       const json = (await res.json()) as { budget?: BudgetRecord; error?: string };
@@ -375,6 +427,17 @@ export function BudgetClient({
                     />
                     <span>{t("decisions.alert100Toggle")}</span>
                   </label>
+                  {canShareWithHousehold && (
+                    <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-xs font-medium text-foreground">
+                      <input
+                        type="checkbox"
+                        checked={shareWithHousehold}
+                        onChange={(e) => setShareWithHousehold(e.target.checked)}
+                        className="size-4 accent-primary"
+                      />
+                      <span>{t("decisions.shareWithHousehold")}</span>
+                    </label>
+                  )}
                 </div>
 
                 {budgetError && (
@@ -409,6 +472,9 @@ export function BudgetClient({
               ) : (
                 <ul className="space-y-4">
                   {progressList.map((item) => {
+                    const sourceBudget = budgetById.get(item.id);
+                    const isShared = Boolean(sourceBudget?.household_id);
+                    const isOwner = !sourceBudget || sourceBudget.user_id === userId;
                     const overMinor =
                       item.remainingMinor < BigInt(0)
                         ? -item.remainingMinor
@@ -425,6 +491,11 @@ export function BudgetClient({
                               <span className="truncate text-sm font-semibold text-foreground">
                                 {item.label}
                               </span>
+                              {isShared && (
+                                <span className="rounded-full bg-accent px-2 py-0.5 text-[10px] font-semibold text-accent-foreground">
+                                  {t("decisions.sharedHouseholdBadge")}
+                                </span>
+                              )}
                               {item.reached100 && (
                                 <span className="inline-flex items-center gap-1 rounded-full bg-expense-muted px-2 py-0.5 text-[10px] font-semibold text-budget-over">
                                   <AlertTriangle
@@ -469,14 +540,16 @@ export function BudgetClient({
                             >
                               {item.percentage}%
                             </span>
-                            <button
-                              type="button"
-                              onClick={() => void handleDeleteBudget(item.id)}
-                              aria-label={`${t("decisions.deleteBudget")} ${item.label}`}
-                              className="flex size-11 cursor-pointer items-center justify-center rounded-xl border border-border text-muted-foreground hover:bg-muted hover:text-destructive"
-                            >
-                              <Trash2 className="size-4" aria-hidden="true" />
-                            </button>
+                            {isOwner && (
+                              <button
+                                type="button"
+                                onClick={() => void handleDeleteBudget(item.id)}
+                                aria-label={`${t("decisions.deleteBudget")} ${item.label}`}
+                                className="flex size-11 cursor-pointer items-center justify-center rounded-xl border border-border text-muted-foreground hover:bg-muted hover:text-destructive"
+                              >
+                                <Trash2 className="size-4" aria-hidden="true" />
+                              </button>
+                            )}
                           </div>
                         </div>
 

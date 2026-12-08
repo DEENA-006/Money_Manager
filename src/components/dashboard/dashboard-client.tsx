@@ -13,8 +13,10 @@ import {
   computePeriodTotals,
   computeSavingsRate,
   deriveDisplayNameAndInitials,
+  filterTransactionsByMember,
   getGreetingBucketForTimezone,
   getRecentTransactions,
+  type MemberFilterValue,
   type PeriodMode,
   type WeekStartDay,
 } from "@/lib/dashboard/aggregations";
@@ -41,6 +43,7 @@ import { useI18n } from "@/components/providers/i18n-provider";
 import { HeroBanner } from "@/components/dashboard/hero-banner";
 import { QuickActionsGrid } from "@/components/dashboard/quick-actions-grid";
 import { PeriodControls } from "@/components/analytics/period-controls";
+import { MemberFilterBar } from "@/components/household/member-filter-bar";
 import { NeedsWantsCard } from "@/components/analytics/needs-wants-card";
 import { TotalBalanceCard } from "@/components/dashboard/total-balance-card";
 import { MonthlyBudgetCard } from "@/components/dashboard/monthly-budget-card";
@@ -120,11 +123,33 @@ export function DashboardClient({
 
   const [periodMode, setPeriodMode] = React.useState<PeriodMode>("month");
   const [anchorDate, setAnchorDate] = React.useState<string>(todayDate);
+  const [memberFilter, setMemberFilter] = React.useState<MemberFilterValue>("all");
   const [remoteCache, setRemoteCache] = React.useState<
     Record<string, AnalyticsPeriodApiPayload>
   >({});
 
-  const cacheKey = `${periodMode}:${anchorDate}:${weekStartDay}`;
+  const isMultiMemberHousehold = workspace.householdMembers.length > 1;
+  const filteredTransactions = React.useMemo(
+    () =>
+      filterTransactionsByMember(activeTransactions, {
+        viewerUserId: userId,
+        memberFilter,
+      }),
+    [activeTransactions, userId, memberFilter]
+  );
+  const effectiveSummaryCache = isMultiMemberHousehold ? null : activeSummaries;
+  const memberNameById = React.useMemo(
+    () =>
+      new Map(
+        workspace.householdMembers.map((m) => [
+          m.user_id,
+          m.display_name || m.email?.split("@")[0] || t("household.memberRole"),
+        ])
+      ),
+    [workspace.householdMembers, t]
+  );
+
+  const cacheKey = `${periodMode}:${anchorDate}:${weekStartDay}:${memberFilter}`;
   const viewModel = React.useMemo(
     () =>
       buildPeriodViewModel({
@@ -135,8 +160,8 @@ export function DashboardClient({
         currency,
         locale,
         uncategorizedLabel: t("categories.others"),
-        summaryCache: activeSummaries,
-        transactions: activeTransactions,
+        summaryCache: effectiveSummaryCache,
+        transactions: filteredTransactions,
         categories: activeCategories,
         pendingTransactionCount: workspace.pendingTransactionCount,
       }),
@@ -148,19 +173,22 @@ export function DashboardClient({
       currency,
       locale,
       t,
-      activeSummaries,
-      activeTransactions,
+      effectiveSummaryCache,
+      filteredTransactions,
       activeCategories,
       workspace.pendingTransactionCount,
     ]
   );
 
-  // Fetch exact SQL analytics on demand if user navigates outside preloaded summary cache while online
+  // Fetch exact SQL analytics on demand if user navigates outside preloaded summary cache
+  // or switches household member filter while online
   React.useEffect(() => {
+    const needsHouseholdRemote = isMultiMemberHousehold;
+    const needsOutOfWindowRemote =
+      !viewModel.usesServerSummary && Boolean(effectiveSummaryCache);
     if (
       !isOnline ||
-      viewModel.usesServerSummary ||
-      !activeSummaries ||
+      (!needsHouseholdRemote && !needsOutOfWindowRemote) ||
       workspace.pendingTransactionCount > 0 ||
       remoteCache[cacheKey] ||
       typeof fetch === "undefined"
@@ -169,7 +197,11 @@ export function DashboardClient({
     }
 
     let active = true;
-    const sp = new URLSearchParams({ mode: periodMode, anchor: anchorDate });
+    const sp = new URLSearchParams({
+      mode: periodMode,
+      anchor: anchorDate,
+      memberId: memberFilter,
+    });
     void fetch(`/api/analytics?${sp.toString()}`, { cache: "no-store" })
       .then((res) => (res.ok ? res.json() : null))
       .then((body: AnalyticsPeriodApiPayload | null) => {
@@ -185,13 +217,15 @@ export function DashboardClient({
     };
   }, [
     isOnline,
+    isMultiMemberHousehold,
     viewModel.usesServerSummary,
-    activeSummaries,
+    effectiveSummaryCache,
     workspace.pendingTransactionCount,
     remoteCache,
     cacheKey,
     periodMode,
     anchorDate,
+    memberFilter,
   ]);
 
   const remoteOverride =
@@ -266,7 +300,7 @@ export function DashboardClient({
     if (effectiveSummary?.transactions) {
       return effectiveSummary.transactions.slice(0, 4);
     }
-    const matching = activeTransactions.filter(
+    const matching = filteredTransactions.filter(
       (tx) =>
         !tx.deleted_at &&
         tx.tx_date >= viewModel.bounds.startDate &&
@@ -275,7 +309,7 @@ export function DashboardClient({
     return getRecentTransactions(matching, 4);
   }, [
     effectiveSummary,
-    activeTransactions,
+    filteredTransactions,
     viewModel.bounds.startDate,
     viewModel.bounds.endDate,
   ]);
@@ -339,8 +373,8 @@ export function DashboardClient({
   const greetingBucket = getGreetingBucketForTimezone(nowDate, timezone);
 
   const hasAnyTransactions =
-    activeTransactions.length > 0 ||
-    (activeSummaries?.monthly.length ?? 0) > 0 ||
+    filteredTransactions.length > 0 ||
+    (effectiveSummaryCache?.monthly.length ?? 0) > 0 ||
     activeCount > 0;
 
   const activeBudgets = React.useMemo(
@@ -384,17 +418,17 @@ export function DashboardClient({
   const monthExpenseSplit = React.useMemo(
     () =>
       computeMonthlyExpenseByCategory({
-        transactions: activeTransactions,
+        transactions: filteredTransactions,
         categories: activeCategories,
-        summaryCache: activeSummaries,
+        summaryCache: effectiveSummaryCache,
         monthKey: currentMonthKey,
         currency,
         pendingTransactionCount: workspace.pendingTransactionCount,
       }),
     [
-      activeTransactions,
+      filteredTransactions,
       activeCategories,
-      activeSummaries,
+      effectiveSummaryCache,
       currentMonthKey,
       currency,
       workspace.pendingTransactionCount,
@@ -419,7 +453,7 @@ export function DashboardClient({
   const currentMonthTotals = React.useMemo(() => {
     const cached =
       workspace.pendingTransactionCount === 0
-        ? activeSummaries?.monthly.find((m) => m.month_key === currentMonthKey)
+        ? effectiveSummaryCache?.monthly.find((m) => m.month_key === currentMonthKey)
         : undefined;
     if (cached) {
       const incomeMinor = parseDecimalMoneyToMinor(String(cached.total_in), currency);
@@ -431,13 +465,13 @@ export function DashboardClient({
       };
     }
     return computePeriodTotals({
-      transactions: activeTransactions,
+      transactions: filteredTransactions,
       currency,
       filter: { monthKey: currentMonthKey },
     });
   }, [
-    activeSummaries,
-    activeTransactions,
+    effectiveSummaryCache,
+    filteredTransactions,
     currency,
     currentMonthKey,
     workspace.pendingTransactionCount,
@@ -472,18 +506,18 @@ export function DashboardClient({
     () =>
       computeEmergencyFundCoverage({
         goals: activeGoals,
-        transactions: activeTransactions,
-        summaryCache: activeSummaries,
+        transactions: filteredTransactions,
+        summaryCache: effectiveSummaryCache,
         todayDate,
         currency,
       }),
-    [activeGoals, activeTransactions, activeSummaries, todayDate, currency]
+    [activeGoals, filteredTransactions, effectiveSummaryCache, todayDate, currency]
   );
 
   const leftoverAllocatableMinor = React.useMemo(() => {
     if (activeGoals.length === 0) return BigInt(0);
     let transferred = BigInt(0);
-    for (const tx of activeTransactions) {
+    for (const tx of filteredTransactions) {
       if (
         !tx.deleted_at &&
         tx.type === "goal_transfer" &&
@@ -500,10 +534,35 @@ export function DashboardClient({
       : BigInt(0);
   }, [
     activeGoals.length,
-    activeTransactions,
+    filteredTransactions,
     currentMonthKey,
     currentMonthTotals.netMinor,
     currency,
+  ]);
+
+  const prevMonthExpenseMinor = React.useMemo(() => {
+    const [yStr, mStr] = currentMonthKey.split("-");
+    const y = Number(yStr);
+    const m = Number(mStr);
+    const prevKey = m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`;
+    const cached =
+      workspace.pendingTransactionCount === 0
+        ? effectiveSummaryCache?.monthly.find((row) => row.month_key === prevKey)
+        : undefined;
+    if (cached) {
+      return parseDecimalMoneyToMinor(String(cached.total_out), currency);
+    }
+    return computePeriodTotals({
+      transactions: filteredTransactions,
+      currency,
+      filter: { monthKey: prevKey },
+    }).expenseMinor;
+  }, [
+    effectiveSummaryCache,
+    filteredTransactions,
+    currency,
+    currentMonthKey,
+    workspace.pendingTransactionCount,
   ]);
 
   const decisionInsights = React.useMemo(
@@ -518,6 +577,7 @@ export function DashboardClient({
         billsDues: activeBills,
         plannedExpenses: activePlanned,
         todayDate,
+        prevMonthExpenseMinor,
         currency,
         numberFormat,
         locale,
@@ -533,6 +593,7 @@ export function DashboardClient({
       activeBills,
       activePlanned,
       todayDate,
+      prevMonthExpenseMinor,
       currency,
       numberFormat,
       locale,
@@ -566,8 +627,8 @@ export function DashboardClient({
             <QuickActionsGrid onAddTransaction={() => setSheetOpen(true)} />
           </div>
 
-          {/* 3. DAY | WEEK | MONTH PERIOD CONTROLS */}
-          <div className="order-2 md:col-span-2 lg:order-none">
+          {/* 3. DAY | WEEK | MONTH PERIOD CONTROLS + HOUSEHOLD MEMBER FILTER */}
+          <div className="order-2 space-y-2 md:col-span-2 lg:order-none">
             <PeriodControls
               mode={periodMode}
               anchorDate={anchorDate}
@@ -577,6 +638,14 @@ export function DashboardClient({
               onModeChange={setPeriodMode}
               onAnchorChange={setAnchorDate}
             />
+            {isMultiMemberHousehold && (
+              <MemberFilterBar
+                members={workspace.householdMembers}
+                currentUserId={userId}
+                value={memberFilter}
+                onChange={setMemberFilter}
+              />
+            )}
           </div>
 
           {/* Desktop Spend & Overview Cards */}
@@ -687,6 +756,8 @@ export function DashboardClient({
               currency={currency}
               numberFormat={numberFormat}
               locale={locale}
+              currentUserId={userId}
+              memberNameById={memberNameById}
               onRetry={() => void workspace.reload()}
               onAddTransaction={() => setSheetOpen(true)}
             />

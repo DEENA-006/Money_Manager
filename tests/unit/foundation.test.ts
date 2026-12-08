@@ -224,6 +224,24 @@ describe("i18n translation files", () => {
     for (const fmt of ["indian", "standard"]) {
       referencedKeys.add(`home.numberFormat.${fmt}`);
     }
+    for (const src of ["upi_bank", "excel_csv"]) {
+      referencedKeys.add(`import.sources.${src}`);
+    }
+    for (const sec of ["0", "60", "300", "900", "1800"]) {
+      referencedKeys.add(`security.timeouts.${sec}`);
+    }
+    for (const act of [
+      "added",
+      "edited",
+      "deleted",
+      "invited",
+      "joined",
+      "left",
+      "removed",
+      "created",
+    ]) {
+      referencedKeys.add(`household.actions.${act}`);
+    }
     for (const pack of DEFAULT_CATEGORY_PACK) {
       referencedKeys.add(`categories.${pack.systemKey}`);
     }

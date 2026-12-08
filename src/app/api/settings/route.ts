@@ -4,10 +4,11 @@ import { settingsPatchSchema } from "@/lib/validation/phase1";
 
 function sanitizeSettingsRow(row: Record<string, unknown> | null) {
   if (!row) return null;
-  const { telegram_chat_id, ...rest } = row;
+  const { telegram_chat_id, app_lock_pin_hash, ...rest } = row;
   return {
     ...rest,
     telegram_linked: Boolean(telegram_chat_id),
+    app_lock_pin_set: Boolean(app_lock_pin_hash),
   };
 }
 

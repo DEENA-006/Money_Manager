@@ -4,7 +4,7 @@ import { AuthCard } from "@/components/auth/auth-card";
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; reset_pin?: string }>;
 }) {
   const params = await searchParams;
   return (
@@ -14,6 +14,7 @@ export default async function LoginPage({
           initialMode="magic"
           initialPasswordAction="signin"
           initialErrorCode={params.error ?? null}
+          resetPinFlow={params.reset_pin === "1"}
         />
       </div>
     </AppShell>

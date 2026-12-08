@@ -9,7 +9,6 @@ export async function GET() {
   const { data, error } = await supabase
     .from("savings_goals")
     .select("*")
-    .eq("user_id", user.id)
     .eq("is_archived", false)
     .order("created_at", { ascending: true });
 
@@ -50,20 +49,31 @@ export async function POST(request: Request) {
     target_date,
     leftover_split_pct,
     is_private,
+    share_with_household,
   } = parsed.data;
+
+  let resolvedHouseholdId: string | null = null;
+  if (share_with_household) {
+    const { data: userSettings } = await supabase
+      .from("settings")
+      .select("active_household_id")
+      .eq("user_id", user.id)
+      .maybeSingle();
+    resolvedHouseholdId = userSettings?.active_household_id ?? null;
+  }
 
   const { data, error } = await supabase
     .from("savings_goals")
     .insert({
       user_id: user.id,
-      household_id: null,
+      household_id: resolvedHouseholdId,
       name,
       goal_type,
       target_amount,
       current_amount,
       target_date: target_date ? `${target_date}T00:00:00.000Z` : null,
       leftover_split_pct,
-      is_private,
+      is_private: resolvedHouseholdId ? false : is_private,
     })
     .select("*")
     .single();

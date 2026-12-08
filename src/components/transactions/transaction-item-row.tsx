@@ -26,6 +26,8 @@ interface TransactionItemRowProps {
   numberFormat: NumberFormatMode;
   locale: AppLocale;
   showDate?: boolean;
+  currentUserId?: string;
+  authorLabel?: string | null;
   onEdit: (tx: LocalTransaction) => void;
   onDuplicate: (tx: LocalTransaction) => void;
   onDelete: (tx: LocalTransaction) => void;
@@ -38,11 +40,14 @@ export function TransactionItemRow({
   numberFormat,
   locale,
   showDate = false,
+  currentUserId,
+  authorLabel,
   onEdit,
   onDuplicate,
   onDelete,
 }: TransactionItemRowProps) {
   const { t } = useI18n();
+  const canModify = !currentUserId || transaction.user_id === currentUserId;
   const catLabel = category
     ? resolveCategoryLabel(category, locale)
     : t("categories.others");
@@ -87,6 +92,11 @@ export function TransactionItemRow({
                 {t("today.privateBadge")}
               </span>
             )}
+            {authorLabel && (
+              <span className="inline-flex items-center rounded-full border border-border bg-background px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                {authorLabel}
+              </span>
+            )}
             {transaction.source === "recurring" && (
               <span className="inline-flex items-center gap-1 rounded-full bg-accent px-2 py-0.5 text-[11px] font-medium text-accent-foreground">
                 <Repeat className="size-3" aria-hidden="true" />
@@ -127,14 +137,16 @@ export function TransactionItemRow({
         </span>
 
         <div className="flex shrink-0 items-center gap-1">
-          <button
-            type="button"
-            aria-label={`${t("common.edit")} ${title}`}
-            onClick={() => onEdit(transaction)}
-            className="flex size-11 cursor-pointer items-center justify-center rounded-xl border border-border bg-background text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <Pencil className="size-4" aria-hidden="true" />
-          </button>
+          {canModify && (
+            <button
+              type="button"
+              aria-label={`${t("common.edit")} ${title}`}
+              onClick={() => onEdit(transaction)}
+              className="flex size-11 cursor-pointer items-center justify-center rounded-xl border border-border bg-background text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Pencil className="size-4" aria-hidden="true" />
+            </button>
+          )}
           <button
             type="button"
             aria-label={`${t("common.duplicate")} ${title}`}
@@ -143,14 +155,16 @@ export function TransactionItemRow({
           >
             <Copy className="size-4" aria-hidden="true" />
           </button>
-          <button
-            type="button"
-            aria-label={`${t("common.delete")} ${title}`}
-            onClick={() => onDelete(transaction)}
-            className="flex size-11 cursor-pointer items-center justify-center rounded-xl border border-border bg-background text-expense hover:bg-expense-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <Trash2 className="size-4" aria-hidden="true" />
-          </button>
+          {canModify && (
+            <button
+              type="button"
+              aria-label={`${t("common.delete")} ${title}`}
+              onClick={() => onDelete(transaction)}
+              className="flex size-11 cursor-pointer items-center justify-center rounded-xl border border-border bg-background text-expense hover:bg-expense-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Trash2 className="size-4" aria-hidden="true" />
+            </button>
+          )}
         </div>
       </div>
     </li>

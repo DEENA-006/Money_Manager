@@ -141,9 +141,9 @@ export function CategoryManager({
     <div className="space-y-4">
       <form
         onSubmit={handleAdd}
-        className="grid gap-3 rounded-2xl border border-border bg-muted/30 p-3.5 sm:grid-cols-4"
+        className="grid min-w-0 gap-3 rounded-2xl border border-border bg-muted/30 p-3.5 sm:grid-cols-4"
       >
-        <div className="sm:col-span-2">
+        <div className="min-w-0 sm:col-span-2">
           <label htmlFor="new-category-name" className="mb-1 block text-xs font-medium">
             {t("settings.categoryNameLabel")}
           </label>
@@ -157,7 +157,7 @@ export function CategoryManager({
           />
         </div>
 
-        <div>
+        <div className="min-w-0">
           <label htmlFor="new-category-type" className="mb-1 block text-xs font-medium">
             {t("settings.categoryTypeLabel")}
           </label>
@@ -172,7 +172,7 @@ export function CategoryManager({
           </select>
         </div>
 
-        <div>
+        <div className="min-w-0">
           <label htmlFor="new-category-icon" className="mb-1 block text-xs font-medium">
             {t("settings.categoryIconLabel")}
           </label>

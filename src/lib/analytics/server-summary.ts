@@ -171,6 +171,7 @@ export async function fetchPeriodTransactionsWindow(
     startDate: string;
     endDate: string;
     limit?: number;
+    memberUuid?: string | null;
   }
 ): Promise<LocalTransaction[]> {
   const tz = options.timezone ?? APP_CONFIG.defaultTimezone;
@@ -181,7 +182,7 @@ export async function fetchPeriodTransactionsWindow(
     tz
   );
 
-  const { data, error } = await supabase
+  let q = supabase
     .from("transactions")
     .select("*")
     .is("deleted_at", null)
@@ -190,6 +191,12 @@ export async function fetchPeriodTransactionsWindow(
     .order("tx_at", { ascending: false })
     .order("created_at", { ascending: false })
     .limit(options.limit ?? 50);
+
+  if (options.memberUuid) {
+    q = q.eq("user_id", options.memberUuid);
+  }
+
+  const { data, error } = await q;
 
   if (error || !data) {
     return [];
@@ -230,6 +237,7 @@ export async function fetchAnalyticsPeriodPayload(
     anchorDate: string;
     timezone: string;
     weekStartDay: WeekStartDay;
+    memberUuid?: string | null;
   }
 ): Promise<AnalyticsPeriodApiPayload | null> {
   const bounds = getPeriodBounds(
@@ -238,38 +246,66 @@ export async function fetchAnalyticsPeriodPayload(
     options.weekStartDay
   );
   const trendStartMonth = shiftMonthKey(bounds.monthKey, -6);
+  const memberUuid = options.memberUuid ?? null;
 
   const [curRpc, prevRpc, dailyRes, weeklyRes, monthlyRes, periodTransactions] =
     await Promise.all([
-      supabase.rpc("fn_period_summary", {
-        p_start_date: bounds.startDate,
-        p_end_date: bounds.endDate,
-      }),
-      supabase.rpc("fn_period_summary", {
-        p_start_date: bounds.prevStartDate,
-        p_end_date: bounds.prevEndDate,
-      }),
-      supabase
-        .from("vw_daily_summary")
-        .select("*")
-        .gte("period_date", bounds.startDate)
-        .lte("period_date", bounds.endDate)
-        .order("period_date", { ascending: true }),
-      supabase
-        .from("vw_weekly_summary")
-        .select("*")
-        .in("week_start", [bounds.weekStart, bounds.prevWeekStart]),
-      supabase
-        .from("vw_monthly_summary")
-        .select("*")
-        .gte("month_key", trendStartMonth)
-        .lte("month_key", bounds.monthKey)
-        .order("month_key", { ascending: true }),
+      memberUuid
+        ? supabase.rpc("fn_period_summary_member", {
+            p_start_date: bounds.startDate,
+            p_end_date: bounds.endDate,
+            p_member_id: memberUuid,
+          })
+        : supabase.rpc("fn_period_summary", {
+            p_start_date: bounds.startDate,
+            p_end_date: bounds.endDate,
+          }),
+      memberUuid
+        ? supabase.rpc("fn_period_summary_member", {
+            p_start_date: bounds.prevStartDate,
+            p_end_date: bounds.prevEndDate,
+            p_member_id: memberUuid,
+          })
+        : supabase.rpc("fn_period_summary", {
+            p_start_date: bounds.prevStartDate,
+            p_end_date: bounds.prevEndDate,
+          }),
+      memberUuid
+        ? supabase.rpc("fn_member_daily_series", {
+            p_start_date: bounds.startDate,
+            p_end_date: bounds.endDate,
+            p_member_id: memberUuid,
+          })
+        : supabase
+            .from("vw_daily_summary")
+            .select("*")
+            .gte("period_date", bounds.startDate)
+            .lte("period_date", bounds.endDate)
+            .order("period_date", { ascending: true }),
+      memberUuid
+        ? Promise.resolve({ data: [], error: null })
+        : supabase
+            .from("vw_weekly_summary")
+            .select("*")
+            .in("week_start", [bounds.weekStart, bounds.prevWeekStart]),
+      memberUuid
+        ? supabase.rpc("fn_member_monthly_series", {
+            p_start_month: trendStartMonth,
+            p_end_month: bounds.monthKey,
+            p_member_id: memberUuid,
+          })
+        : supabase
+            .from("vw_monthly_summary")
+            .select("*")
+            .gte("month_key", trendStartMonth)
+            .lte("month_key", bounds.monthKey)
+            .order("month_key", { ascending: true }),
       fetchPeriodTransactionsWindow(supabase, {
         timezone: options.timezone,
         startDate: bounds.startDate,
         endDate: bounds.endDate,
         limit: options.mode === "day" ? 100 : 12,
+        memberUuid,
       }),
     ]);
 

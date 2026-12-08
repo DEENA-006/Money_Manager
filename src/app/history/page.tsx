@@ -5,13 +5,20 @@ import { SetupRequiredNotice } from "@/components/layout/setup-required-notice";
 export const dynamic = "force-dynamic";
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export default async function HistoryPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; startDate?: string; endDate?: string }>;
+  searchParams: Promise<{
+    q?: string;
+    startDate?: string;
+    endDate?: string;
+    memberId?: string;
+  }>;
 }) {
-  const [{ q, startDate, endDate }, ctx] = await Promise.all([
+  const [{ q, startDate, endDate, memberId }, ctx] = await Promise.all([
     searchParams,
     getAuthenticatedAppContext({ requireAuthRedirect: true }),
   ]);
@@ -19,6 +26,12 @@ export default async function HistoryPage({
   if (!ctx.userId) {
     return <SetupRequiredNotice />;
   }
+
+  const parsedMemberId =
+    typeof memberId === "string" &&
+    (memberId === "all" || memberId === "me" || UUID_RE.test(memberId))
+      ? memberId
+      : "all";
 
   return (
     <HistoryClient
@@ -34,6 +47,7 @@ export default async function HistoryPage({
       initialEndDate={
         typeof endDate === "string" && ISO_DATE_RE.test(endDate) ? endDate : ""
       }
+      initialMemberId={parsedMemberId}
     />
   );
 }

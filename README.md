@@ -97,16 +97,23 @@ Because Vercel's free Hobby plan rejects cron schedules more frequent than once 
 - Reminders: `GET` or `POST` `https://<your-domain>/api/cron/reminders` — every 15 minutes (`*/15 * * * *`)
 - Recurring entries: `GET` or `POST` `https://<your-domain>/api/cron/recurring` — hourly (`0 * * * *`)
 - Due-date & budget alerts: `GET` or `POST` `https://<your-domain>/api/cron/due-reminders` — hourly (`0 * * * *`) or daily in morning (`0 3 * * *`)
+- Weekly cloud backup snapshot (keeps latest 4): `GET` or `POST` `https://<your-domain>/api/cron/weekly-backup` — weekly (`0 2 * * 0`)
 
-And apply Phase 4 migration before triggering `/api/cron/due-reminders`:
+And apply Phase 4 and Phase 6 migrations before triggering `/api/cron/due-reminders` and `/api/cron/weekly-backup`:
 
 - `supabase/migrations/0007_phase4_decision_tools.sql`
+- `supabase/migrations/0008_phase5_import_export.sql`
+- `supabase/migrations/0009_phase6_safety_sharing.sql`
 
 Send the header:
 
 ```text
 Authorization: Bearer <CRON_SECRET>
 ```
+
+### 6. Phase 6 Storage Bucket (`backups`)
+
+`supabase/migrations/0009_phase6_safety_sharing.sql` automatically creates the private `backups` Storage bucket and per-user RLS policies on `storage.objects` (verify **Storage -> backups** exists and is set to **Private** in your Supabase Dashboard).
 
 ### 5. Local HTTPS Testing (Phones & iOS PWA)
 

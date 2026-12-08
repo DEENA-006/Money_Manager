@@ -48,13 +48,11 @@ export async function fetchPhase4WorkspaceBundle(
       supabase
         .from("budgets")
         .select("*")
-        .eq("user_id", userId)
         .eq("period", "monthly")
         .order("created_at", { ascending: true }),
       supabase
         .from("savings_goals")
         .select("*")
-        .eq("user_id", userId)
         .eq("is_archived", false)
         .order("created_at", { ascending: true }),
       supabase

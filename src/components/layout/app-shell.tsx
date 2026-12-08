@@ -20,6 +20,7 @@ import {
   Landmark,
   LayoutDashboard,
   LayoutGrid,
+  Lock,
   LogIn,
   LogOut,
   Monitor,
@@ -37,6 +38,7 @@ import {
   Sun,
   Target,
   Type,
+  Users,
   Wallet,
   WifiOff,
   X,
@@ -55,6 +57,8 @@ import {
 } from "@/components/providers/theme-provider";
 import { savePaletteOfflineFirst } from "@/lib/offline/palette-sync";
 import { SyncProvider, useSync } from "@/components/providers/sync-provider";
+import { useAppLockInitial } from "@/components/security/app-lock-context";
+import { AppLockGate } from "@/components/security/app-lock-gate";
 import {
   BrandLogoMark,
   PlantCoinsIllustration,
@@ -595,6 +599,20 @@ function AppShellInner({
           label: t("nav.settings"),
           icon: Settings,
           match: (p) => p.startsWith("/settings"),
+        },
+        {
+          id: "security",
+          href: "/settings#security",
+          label: t("nav.security"),
+          icon: Lock,
+          match: () => false,
+        },
+        {
+          id: "household",
+          href: "/settings#household",
+          label: t("nav.household"),
+          icon: Users,
+          match: () => false,
         },
         {
           id: "help",
@@ -1412,41 +1430,44 @@ function AppShellInner({
   );
 }
 
-function AppShellFallback({
-  children,
-  wideLayout,
-}: {
-  children: React.ReactNode;
-  wideLayout?: boolean;
-}) {
+function AppShellFallback({ wideLayout }: { wideLayout?: boolean }) {
   return (
     <div className="min-h-dvh w-full bg-frame text-foreground lg:p-3 xl:p-4">
       <div className="mx-auto min-h-dvh w-full bg-background lg:min-h-[calc(100dvh-2rem)] lg:max-w-[1440px] lg:rounded-[24px] lg:border lg:border-border">
-        <div
+        <main
           className={cn(
             "mx-auto w-full px-3 py-4 sm:px-6 sm:py-6",
             wideLayout ? "max-w-[1360px]" : "max-w-4xl"
           )}
         >
-          {children}
-        </div>
+          <div className="space-y-4">
+            <div className="h-24 animate-pulse rounded-3xl bg-muted/40" />
+            <div className="h-48 animate-pulse rounded-3xl bg-muted/30" />
+          </div>
+        </main>
       </div>
     </div>
   );
 }
 
 export function AppShell(props: AppShellProps) {
+  const lockInitial = useAppLockInitial();
+  const isAuth = Boolean(props.userId || props.userEmail);
+
   return (
     <SyncProvider userId={props.userId ?? null}>
-      <React.Suspense
-        fallback={
-          <AppShellFallback wideLayout={props.wideLayout}>
-            {props.children}
-          </AppShellFallback>
-        }
+      <AppLockGate
+        isAuthenticated={isAuth}
+        initialLocked={lockInitial.initialLocked}
+        appLockEnabled={lockInitial.appLockEnabled}
+        biometricEnabled={lockInitial.biometricEnabled}
+        timeoutSeconds={lockInitial.timeoutSeconds}
+        userEmail={props.userEmail}
       >
-        <AppShellInner {...props} />
-      </React.Suspense>
+        <React.Suspense fallback={<AppShellFallback wideLayout={props.wideLayout} />}>
+          <AppShellInner {...props} />
+        </React.Suspense>
+      </AppLockGate>
     </SyncProvider>
   );
 }

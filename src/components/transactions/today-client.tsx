@@ -16,7 +16,11 @@ import {
 import { APP_CONFIG } from "@/config/app";
 import { getLocalDateKeyInTimezone } from "@/lib/datetime/timezone";
 import { formatCurrency } from "@/lib/format/currency";
-import { computePeriodTotals } from "@/lib/dashboard/aggregations";
+import {
+  computePeriodTotals,
+  filterTransactionsByMember,
+  type MemberFilterValue,
+} from "@/lib/dashboard/aggregations";
 import {
   buildCatchUpMonthGrid,
   computeStreakAndMissedDays,
@@ -31,6 +35,7 @@ import { useWorkspaceData } from "@/lib/offline/use-workspace-data";
 import { useI18n } from "@/components/providers/i18n-provider";
 import { useSync } from "@/components/providers/sync-provider";
 import { AppShell } from "@/components/layout/app-shell";
+import { MemberFilterBar } from "@/components/household/member-filter-bar";
 import { TransactionItemRow } from "@/components/transactions/transaction-item-row";
 import { EditTransactionModal } from "@/components/transactions/edit-transaction-modal";
 import { FloatingAddButton } from "@/components/transactions/floating-add-button";
@@ -96,6 +101,27 @@ function TodayBody({
     message: string;
     undoDeleteTx?: LocalTransaction;
   } | null>(null);
+  const [memberFilter, setMemberFilter] = React.useState<MemberFilterValue>("all");
+
+  const memberNameById = React.useMemo(
+    () =>
+      new Map(
+        workspace.householdMembers.map((m) => [
+          m.user_id,
+          m.display_name || m.email?.split("@")[0] || t("household.memberRole"),
+        ])
+      ),
+    [workspace.householdMembers, t]
+  );
+
+  const memberFilteredTransactions = React.useMemo(
+    () =>
+      filterTransactionsByMember(workspace.transactions, {
+        viewerUserId: userId,
+        memberFilter,
+      }),
+    [workspace.transactions, userId, memberFilter]
+  );
 
   const categoryMap = React.useMemo(
     () => new Map(workspace.categories.map((c) => [c.id, c])),
@@ -104,16 +130,20 @@ function TodayBody({
 
   const todayTransactions = React.useMemo(
     () =>
-      workspace.transactions.filter((tx) => !tx.deleted_at && tx.tx_date === todayDate),
-    [workspace.transactions, todayDate]
+      memberFilteredTransactions.filter(
+        (tx) => !tx.deleted_at && tx.tx_date === todayDate
+      ),
+    [memberFilteredTransactions, todayDate]
   );
 
   const todaySqlSummary = React.useMemo(
     () =>
-      workspace.pendingTransactionCount === 0 && workspace.summaries
+      memberFilter === "all" &&
+      workspace.pendingTransactionCount === 0 &&
+      workspace.summaries
         ? workspace.summaries.daily.find((d) => d.period_date === todayDate)
         : undefined,
-    [workspace.pendingTransactionCount, workspace.summaries, todayDate]
+    [memberFilter, workspace.pendingTransactionCount, workspace.summaries, todayDate]
   );
 
   const { totalIn, totalOut, balance } = React.useMemo(() => {
@@ -125,6 +155,7 @@ function TodayBody({
       };
     }
     if (
+      memberFilter === "all" &&
       workspace.pendingTransactionCount === 0 &&
       workspace.summaries &&
       workspace.summaries.daily.length > 0
@@ -147,6 +178,7 @@ function TodayBody({
     };
   }, [
     todaySqlSummary,
+    memberFilter,
     workspace.pendingTransactionCount,
     workspace.summaries,
     todayTransactions,
@@ -375,6 +407,13 @@ function TodayBody({
       )}
 
       {/* Totals In / Out / Balance */}
+      <MemberFilterBar
+        members={workspace.householdMembers}
+        currentUserId={userId}
+        value={memberFilter}
+        onChange={setMemberFilter}
+      />
+
       <div className="grid grid-cols-3 gap-2.5">
         <div className="card-gold-surface rounded-2xl bg-card p-3.5">
           <p className="flex items-center gap-1 text-xs text-muted-foreground">
@@ -441,6 +480,10 @@ function TodayBody({
               currency={currency}
               numberFormat={numberFormat}
               locale={locale}
+              currentUserId={userId}
+              authorLabel={
+                tx.user_id !== userId ? (memberNameById.get(tx.user_id) ?? null) : null
+              }
               onEdit={setEditingTx}
               onDuplicate={(row) => void handleDuplicateTx(row)}
               onDelete={(row) => void handleDeleteTx(row)}

@@ -10,9 +10,13 @@ import {
   ChevronDown,
   ChevronUp,
   Coins,
+  FileText,
   LayoutGrid,
   LoaderCircle,
   Lock,
+  Mic,
+  MicOff,
+  Paperclip,
   Plus,
   Sparkles,
   Trash2,
@@ -30,6 +34,12 @@ import {
 import { resolveCategoryLabel } from "@/lib/categories/defaults";
 import { CategoryIcon } from "@/lib/categories/icons";
 import { parseSmartBarInput } from "@/lib/parser/smart-bar";
+import { prepareReceiptFileForUpload } from "@/lib/receipts/client-compress";
+import {
+  createSpeechRecognitionSession,
+  isSpeechRecognitionSupported,
+} from "@/lib/voice/speech";
+import { MAX_RECEIPT_FILES } from "@/lib/validation/phase5";
 import {
   buildFrequentSuggestions,
   rankCategoriesByUsage,
@@ -131,6 +141,30 @@ export function QuickAddForm({
   const [showShortcutModal, setShowShortcutModal] = React.useState(false);
   const [showDateInput, setShowDateInput] = React.useState(false);
 
+  // Voice & receipt attachment state (Phase 5)
+  const speechSupported = React.useSyncExternalStore(
+    React.useCallback(() => () => {}, []),
+    () => isSpeechRecognitionSupported(),
+    () => false
+  );
+  const [isListening, setIsListening] = React.useState(false);
+  const [voiceErrorMsg, setVoiceErrorMsg] = React.useState<string | null>(null);
+  const [entrySource, setEntrySource] = React.useState<"manual" | "voice">("manual");
+  const speechSessionRef = React.useRef<{
+    start: () => boolean;
+    stop: () => void;
+  } | null>(null);
+  const [pendingReceipts, setPendingReceipts] = React.useState<
+    Array<{ id: string; file: File; previewUrl: string | null }>
+  >([]);
+  const [receiptError, setReceiptError] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    return () => {
+      speechSessionRef.current?.stop();
+    };
+  }, []);
+
   const [saving, setSaving] = React.useState(false);
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
   const [coinDropPulse, setCoinDropPulse] = React.useState(0);
@@ -207,9 +241,12 @@ export function QuickAddForm({
     [smartText, categories, todayDate, locale]
   );
 
-  const handleSmartBarChange = (nextText: string) => {
+  const handleSmartBarChange = (nextText: string, fromVoice = false) => {
     setSmartText(nextText);
     setErrorMsg(null);
+    if (!fromVoice && nextText.trim() === "") {
+      setEntrySource("manual");
+    }
     const parsed = parseSmartBarInput(nextText, categories, todayDate, locale);
     if (!parsed.hasAnySignal) {
       return;
@@ -226,6 +263,96 @@ export function QuickAddForm({
     if (parsed.item !== null) {
       setItem(parsed.item);
     }
+  };
+
+  const handleToggleVoice = () => {
+    if (!speechSupported) return;
+    setVoiceErrorMsg(null);
+    if (isListening) {
+      speechSessionRef.current?.stop();
+      setIsListening(false);
+      return;
+    }
+    const session = createSpeechRecognitionSession({
+      locale,
+      onTranscript: (spoken) => {
+        setEntrySource("voice");
+        handleSmartBarChange(spoken, true);
+      },
+      onError: (code) => {
+        setIsListening(false);
+        setVoiceErrorMsg(
+          code === "not-allowed"
+            ? t("add.voicePermissionDenied")
+            : t("add.voiceFailedError")
+        );
+      },
+      onEnd: () => {
+        setIsListening(false);
+      },
+    });
+    speechSessionRef.current = session;
+    const started = session.start();
+    if (started) {
+      setIsListening(true);
+    } else {
+      setVoiceErrorMsg(t("add.voiceFailedError"));
+    }
+  };
+
+  const handleReceiptFilesChosen = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const fileList = Array.from(e.target.files ?? []);
+    e.target.value = "";
+    if (fileList.length === 0) return;
+
+    setReceiptError(null);
+    const availableSlots = MAX_RECEIPT_FILES - pendingReceipts.length;
+    if (availableSlots <= 0) {
+      setReceiptError(t("add.receiptMaxReached"));
+      return;
+    }
+
+    if (fileList.length > availableSlots) {
+      setReceiptError(t("add.receiptMaxReached"));
+    }
+
+    const toProcess = fileList.slice(0, availableSlots);
+    const added: Array<{ id: string; file: File; previewUrl: string | null }> = [];
+    for (const rawFile of toProcess) {
+      const prepared = await prepareReceiptFileForUpload(rawFile);
+      if (!prepared.ok) {
+        setReceiptError(
+          prepared.code === "too_large"
+            ? t("add.receiptTooLarge")
+            : t("add.receiptInvalidType")
+        );
+        continue;
+      }
+      const previewUrl =
+        prepared.file.type.startsWith("image/") &&
+        typeof URL.createObjectURL === "function"
+          ? URL.createObjectURL(prepared.file)
+          : null;
+      added.push({
+        id: crypto.randomUUID(),
+        file: prepared.file,
+        previewUrl,
+      });
+    }
+    if (added.length > 0) {
+      setPendingReceipts((prev) => [...prev, ...added].slice(0, MAX_RECEIPT_FILES));
+    }
+  };
+
+  const handleRemovePendingReceipt = (receiptId: string) => {
+    setReceiptError(null);
+    setPendingReceipts((prev) => {
+      const target = prev.find((r) => r.id === receiptId);
+      if (target?.previewUrl && typeof URL.revokeObjectURL === "function") {
+        URL.revokeObjectURL(target.previewUrl);
+      }
+      return prev.filter((r) => r.id !== receiptId);
+    });
   };
 
   const displayAmount = React.useMemo(
@@ -284,6 +411,10 @@ export function QuickAddForm({
       : null;
 
   const resetForNextEntry = () => {
+    speechSessionRef.current?.stop();
+    setIsListening(false);
+    setEntrySource("manual");
+    setVoiceErrorMsg(null);
     setSmartText("");
     setAmountStr("");
     setItem("");
@@ -291,6 +422,15 @@ export function QuickAddForm({
     setNeedWant(null);
     setDuplicatePrompt(null);
     setErrorMsg(null);
+    setReceiptError(null);
+    setPendingReceipts((prev) => {
+      for (const r of prev) {
+        if (r.previewUrl && typeof URL.revokeObjectURL === "function") {
+          URL.revokeObjectURL(r.previewUrl);
+        }
+      }
+      return [];
+    });
     window.setTimeout(() => {
       amountInputRef.current?.focus({ preventScroll: true });
     }, 30);
@@ -337,7 +477,7 @@ export function QuickAddForm({
         tx_date: txDate,
         need_want: type === "expense" ? needWant : null,
         is_private: isPrivate,
-        source: "manual",
+        source: entrySource,
         confirm_duplicate: confirmDuplicate,
       });
 
@@ -354,11 +494,34 @@ export function QuickAddForm({
         return;
       }
 
+      let receiptUploadWarning = false;
+      if (pendingReceipts.length > 0 && !result.queuedOffline) {
+        for (const pending of pendingReceipts) {
+          const fd = new FormData();
+          fd.append("file", pending.file);
+          try {
+            const upRes = await fetch(
+              `/api/transactions/${result.transaction.id}/receipts`,
+              { method: "POST", body: fd }
+            );
+            if (!upRes.ok) receiptUploadWarning = true;
+          } catch {
+            receiptUploadWarning = true;
+          }
+        }
+      } else if (pendingReceipts.length > 0 && result.queuedOffline) {
+        receiptUploadWarning = true;
+      }
+
       onTransactionSaved(result.transaction);
       await refreshSyncState();
       resetForNextEntry();
       triggerSuccessFeedback(
-        result.queuedOffline ? t("add.savedOfflineToast") : t("add.savedToast"),
+        receiptUploadWarning
+          ? t("add.savedReceiptPendingNotice")
+          : result.queuedOffline
+            ? t("add.savedOfflineToast")
+            : t("add.savedToast"),
         result.transaction
       );
     } finally {
@@ -543,7 +706,7 @@ export function QuickAddForm({
 
       {/* b. SMART BAR */}
       <div className="space-y-1.5">
-        <div className="relative">
+        <div className="relative flex items-center">
           <Sparkles
             className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-primary"
             aria-hidden="true"
@@ -554,19 +717,67 @@ export function QuickAddForm({
             onChange={(e) => handleSmartBarChange(e.target.value)}
             aria-label={t("add.smartBarLabel")}
             placeholder={t("add.smartBarPlaceholder")}
-            className="h-11 w-full rounded-2xl border border-input bg-card pl-10 pr-10 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className={cn(
+              "h-11 w-full rounded-2xl border border-input bg-card pl-10 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              speechSupported ? "pr-22" : "pr-10"
+            )}
           />
-          {smartText && (
-            <button
-              type="button"
-              aria-label={t("add.clear")}
-              onClick={() => setSmartText("")}
-              className="absolute right-0.5 top-1/2 flex size-10 -translate-y-1/2 cursor-pointer items-center justify-center rounded-xl text-muted-foreground hover:bg-muted"
-            >
-              <X className="size-4" aria-hidden="true" />
-            </button>
-          )}
+          <div className="absolute right-0.5 top-1/2 flex -translate-y-1/2 items-center gap-0.5">
+            {smartText && (
+              <button
+                type="button"
+                aria-label={t("add.clear")}
+                onClick={() => {
+                  setSmartText("");
+                  setEntrySource("manual");
+                }}
+                className="flex size-10 cursor-pointer items-center justify-center rounded-xl text-muted-foreground hover:bg-muted"
+              >
+                <X className="size-4" aria-hidden="true" />
+              </button>
+            )}
+            {speechSupported && (
+              <button
+                type="button"
+                aria-label={
+                  isListening ? t("add.voiceStopLabel") : t("add.voiceStartLabel")
+                }
+                aria-pressed={isListening}
+                onClick={handleToggleVoice}
+                className={cn(
+                  "flex size-10 cursor-pointer items-center justify-center rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  isListening
+                    ? "bg-expense-muted text-expense motion-safe:animate-pulse"
+                    : "text-primary hover:bg-muted"
+                )}
+              >
+                {isListening ? (
+                  <MicOff className="size-4" aria-hidden="true" />
+                ) : (
+                  <Mic className="size-4" aria-hidden="true" />
+                )}
+              </button>
+            )}
+          </div>
         </div>
+
+        {!speechSupported && (
+          <p className="px-1 text-[11px] text-muted-foreground">
+            {t("add.voiceUnsupportedHint")}
+          </p>
+        )}
+
+        {isListening && (
+          <p className="px-1 text-xs font-medium text-primary">
+            {t("add.voiceListeningHint")}
+          </p>
+        )}
+
+        {voiceErrorMsg && (
+          <p role="alert" className="px-1 text-xs font-medium text-expense">
+            {voiceErrorMsg}
+          </p>
+        )}
 
         {smartText.trim() && (
           <div className="flex flex-wrap items-center gap-2 px-1 text-xs">
@@ -1041,6 +1252,80 @@ export function QuickAddForm({
                 <span>{t("add.privateLabel")}</span>
               </label>
             )}
+
+            {/* Attach Receipt (up to 3 images or PDFs, <= 5 MB each) */}
+            <div className="space-y-2 rounded-xl border border-border bg-background/60 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-semibold">{t("add.attachReceiptTitle")}</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    {t("add.attachReceiptHint", {
+                      count: pendingReceipts.length,
+                      max: MAX_RECEIPT_FILES,
+                    })}
+                  </p>
+                </div>
+                <label
+                  className={cn(
+                    "inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl border border-border bg-card px-3 text-xs font-semibold hover:bg-muted",
+                    pendingReceipts.length >= MAX_RECEIPT_FILES &&
+                      "pointer-events-none opacity-50"
+                  )}
+                >
+                  <Paperclip className="size-3.5 text-primary" aria-hidden="true" />
+                  <span>{t("add.attachReceiptButton")}</span>
+                  <input
+                    type="file"
+                    multiple
+                    disabled={pendingReceipts.length >= MAX_RECEIPT_FILES}
+                    accept="image/jpeg,image/png,image/webp,application/pdf,.pdf,.jpg,.jpeg,.png,.webp"
+                    onChange={(e) => void handleReceiptFilesChosen(e)}
+                    className="sr-only"
+                  />
+                </label>
+              </div>
+
+              {receiptError && (
+                <p role="alert" className="text-xs font-medium text-expense">
+                  {receiptError}
+                </p>
+              )}
+
+              {pendingReceipts.length > 0 && (
+                <ul className="grid gap-2 sm:grid-cols-3">
+                  {pendingReceipts.map((r) => (
+                    <li
+                      key={r.id}
+                      className="flex items-center gap-2 rounded-xl border border-border bg-card p-2 text-xs"
+                    >
+                      {r.previewUrl ? (
+                        // Local blob URL preview cannot pass through next/image optimizer
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                          src={r.previewUrl}
+                          alt={r.file.name}
+                          className="size-9 shrink-0 rounded-lg object-cover"
+                        />
+                      ) : (
+                        <FileText
+                          className="size-6 shrink-0 text-primary"
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span className="min-w-0 flex-1 truncate">{r.file.name}</span>
+                      <button
+                        type="button"
+                        aria-label={t("add.removeReceiptAria")}
+                        onClick={() => handleRemovePendingReceipt(r.id)}
+                        className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground hover:bg-muted"
+                      >
+                        <X className="size-3.5" aria-hidden="true" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           </div>
         )}
       </div>

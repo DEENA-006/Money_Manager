@@ -10,7 +10,6 @@ export async function GET() {
   const { data, error } = await supabase
     .from("budgets")
     .select("*")
-    .eq("user_id", user.id)
     .eq("period", "monthly")
     .order("created_at", { ascending: true });
 
@@ -50,15 +49,29 @@ export async function POST(request: Request) {
     alert_80_enabled,
     alert_100_enabled,
     is_private,
+    share_with_household,
   } = parsed.data;
 
-  // Check if a budget already exists for (user_id, category_id, period) so update is idempotent
+  let resolvedHouseholdId: string | null = null;
+  if (share_with_household) {
+    const { data: userSettings } = await supabase
+      .from("settings")
+      .select("active_household_id")
+      .eq("user_id", user.id)
+      .maybeSingle();
+    resolvedHouseholdId = userSettings?.active_household_id ?? null;
+  }
+
+  // Check if a budget already exists for (user_id, category_id, period, household_id) so update is idempotent
   let existingQuery = supabase
     .from("budgets")
     .select("id")
     .eq("user_id", user.id)
-    .eq("period", period)
-    .is("household_id", null);
+    .eq("period", period);
+
+  existingQuery = resolvedHouseholdId
+    ? existingQuery.eq("household_id", resolvedHouseholdId)
+    : existingQuery.is("household_id", null);
 
   existingQuery = category_id
     ? existingQuery.eq("category_id", category_id)
@@ -73,7 +86,7 @@ export async function POST(request: Request) {
           amount,
           alert_80_enabled,
           alert_100_enabled,
-          is_private,
+          is_private: resolvedHouseholdId ? false : is_private,
           updated_at: new Date().toISOString(),
         })
         .eq("id", existing.id)
@@ -84,13 +97,13 @@ export async function POST(request: Request) {
         .from("budgets")
         .insert({
           user_id: user.id,
-          household_id: null,
+          household_id: resolvedHouseholdId,
           category_id: category_id ?? null,
           amount,
           period,
           alert_80_enabled,
           alert_100_enabled,
-          is_private,
+          is_private: resolvedHouseholdId ? false : is_private,
         })
         .select("*")
         .single();

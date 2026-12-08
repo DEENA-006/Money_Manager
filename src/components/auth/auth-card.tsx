@@ -19,13 +19,16 @@ interface AuthCardProps {
   initialMode?: "magic" | "password";
   initialPasswordAction?: "signin" | "signup";
   initialErrorCode?: string | null;
+  resetPinFlow?: boolean;
 }
 
 export function AuthCard({
   initialMode = "magic",
   initialPasswordAction = "signin",
   initialErrorCode = null,
+  resetPinFlow = false,
 }: AuthCardProps) {
+  const postLoginTarget = resetPinFlow ? "/settings?reset_pin=1#security" : "/";
   const { t } = useI18n();
   const router = useRouter();
   const { isConfigured } = getSupabasePublicEnv();
@@ -54,7 +57,9 @@ export function AuthCard({
     if (!supabase) {
       throw new Error("auth.errors.supabaseMissing");
     }
-    const redirectTo = `${getAppOrigin()}/auth/callback`;
+    const redirectTo = resetPinFlow
+      ? `${getAppOrigin()}/auth/callback?next=${encodeURIComponent("/settings?reset_pin=1#security")}`
+      : `${getAppOrigin()}/auth/callback`;
     const { error: otpError } = await supabase.auth.signInWithOtp({
       email: targetEmail,
       options: {
@@ -80,7 +85,7 @@ export function AuthCard({
     if (verifyError) {
       return false;
     }
-    router.push("/");
+    router.push(postLoginTarget);
     router.refresh();
     return true;
   };
@@ -117,7 +122,7 @@ export function AuthCard({
           setErrorKey(mapAuthErrorToKey(signInError.message, "auth.errors.authFailed"));
           return;
         }
-        router.push("/");
+        router.push(postLoginTarget);
         router.refresh();
       } else {
         const { data, error: signUpError } = await supabase.auth.signUp({
@@ -132,7 +137,7 @@ export function AuthCard({
           return;
         }
         if (data.session) {
-          router.push("/");
+          router.push(postLoginTarget);
           router.refresh();
         } else {
           setNoticeKey("auth.checkEmailConfirm");
@@ -145,6 +150,19 @@ export function AuthCard({
 
   return (
     <div className="mx-auto flex w-full max-w-[420px] flex-col items-center gap-4">
+      {resetPinFlow && (
+        <div
+          role="status"
+          className="flex w-full items-start gap-2.5 rounded-2xl border border-primary/30 bg-accent p-3.5 text-xs font-medium text-accent-foreground"
+        >
+          <KeyRound
+            className="mt-0.5 size-4 shrink-0 text-primary"
+            aria-hidden="true"
+          />
+          <span>{t("security.forgotPinHint")}</span>
+        </div>
+      )}
+
       {!isConfigured && (
         <div
           role="status"

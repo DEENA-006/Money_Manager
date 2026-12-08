@@ -1,12 +1,17 @@
 "use client";
 
 import * as React from "react";
-import { Filter, LoaderCircle, RotateCcw, Search, X } from "lucide-react";
+import Link from "next/link";
+import { Filter, LoaderCircle, RotateCcw, Search, Upload, X } from "lucide-react";
 import { APP_CONFIG } from "@/config/app";
 import { getLocalDateKeyInTimezone } from "@/lib/datetime/timezone";
 import { resolveCategoryLabel } from "@/lib/categories/defaults";
 import { formatCurrency } from "@/lib/format/currency";
-import { computePeriodTotals } from "@/lib/dashboard/aggregations";
+import {
+  computePeriodTotals,
+  filterTransactionsByMember,
+  type MemberFilterValue,
+} from "@/lib/dashboard/aggregations";
 import type { LocalSettings, LocalTransaction } from "@/lib/offline/db";
 import {
   saveTransactionOfflineFirst,
@@ -16,10 +21,12 @@ import { useWorkspaceData } from "@/lib/offline/use-workspace-data";
 import { useI18n } from "@/components/providers/i18n-provider";
 import { useSync } from "@/components/providers/sync-provider";
 import { AppShell } from "@/components/layout/app-shell";
+import { MemberFilterBar } from "@/components/household/member-filter-bar";
 import { TransactionItemRow } from "@/components/transactions/transaction-item-row";
 import { EditTransactionModal } from "@/components/transactions/edit-transaction-modal";
 import { FloatingAddButton } from "@/components/transactions/floating-add-button";
 import { QuickAddSheet } from "@/components/transactions/quick-add-sheet";
+import { ExportCard } from "@/components/export/export-card";
 
 const PAGE_SIZE = 25;
 
@@ -32,6 +39,7 @@ export function HistoryClient({
   initialQuery = "",
   initialStartDate = "",
   initialEndDate = "",
+  initialMemberId = "all",
 }: {
   userId: string;
   userEmail: string | null;
@@ -41,6 +49,7 @@ export function HistoryClient({
   initialQuery?: string;
   initialStartDate?: string;
   initialEndDate?: string;
+  initialMemberId?: MemberFilterValue;
 }) {
   const workspace = useWorkspaceData(userId, initialSettings);
 
@@ -59,6 +68,7 @@ export function HistoryClient({
         initialQuery={initialQuery}
         initialStartDate={initialStartDate}
         initialEndDate={initialEndDate}
+        initialMemberId={initialMemberId}
       />
     </AppShell>
   );
@@ -71,6 +81,7 @@ function HistoryBody({
   initialQuery = "",
   initialStartDate = "",
   initialEndDate = "",
+  initialMemberId = "all",
 }: {
   userId: string;
   hasHousehold: boolean;
@@ -78,6 +89,7 @@ function HistoryBody({
   initialQuery?: string;
   initialStartDate?: string;
   initialEndDate?: string;
+  initialMemberId?: MemberFilterValue;
 }) {
   const { locale, t } = useI18n();
   const { isOnline, refreshSyncState, syncNow } = useSync();
@@ -102,12 +114,25 @@ function HistoryBody({
     "" | "income" | "expense" | "goal_transfer"
   >("");
   const [needWant, setNeedWant] = React.useState<"" | "need" | "want">("");
+  const [memberFilter, setMemberFilter] =
+    React.useState<MemberFilterValue>(initialMemberId);
   const [serverSummary, setServerSummary] = React.useState<{
     income: string;
     expense: string;
     net: string;
     count: number;
   } | null>(null);
+
+  const memberNameById = React.useMemo(
+    () =>
+      new Map(
+        workspace.householdMembers.map((m) => [
+          m.user_id,
+          m.display_name || m.email?.split("@")[0] || t("household.memberRole"),
+        ])
+      ),
+    [workspace.householdMembers, t]
+  );
 
   const [items, setItems] = React.useState<LocalTransaction[]>([]);
   const [offset, setOffset] = React.useState(0);
@@ -130,7 +155,10 @@ function HistoryBody({
   const localPeriodSummary = React.useMemo(
     () =>
       computePeriodTotals({
-        transactions: workspace.transactions,
+        transactions: filterTransactionsByMember(workspace.transactions, {
+          viewerUserId: userId,
+          memberFilter,
+        }),
         currency,
         filter: {
           queryText,
@@ -143,6 +171,8 @@ function HistoryBody({
       }),
     [
       workspace.transactions,
+      userId,
+      memberFilter,
       currency,
       queryText,
       startDate,
@@ -161,7 +191,10 @@ function HistoryBody({
   const filterLocalTransactions = React.useCallback(
     (source: LocalTransaction[]) => {
       const q = queryText.trim().toLowerCase();
-      return source.filter((tx) => {
+      return filterTransactionsByMember(source, {
+        viewerUserId: userId,
+        memberFilter,
+      }).filter((tx) => {
         if (tx.deleted_at) return false;
         if (startDate && tx.tx_date < startDate) return false;
         if (endDate && tx.tx_date > endDate) return false;
@@ -176,7 +209,7 @@ function HistoryBody({
         return true;
       });
     },
-    [queryText, startDate, endDate, categoryId, txType, needWant]
+    [queryText, startDate, endDate, categoryId, txType, needWant, userId, memberFilter]
   );
 
   const fetchHistoryPage = React.useCallback(
@@ -202,6 +235,7 @@ function HistoryBody({
         if (categoryId) sp.set("categoryId", categoryId);
         if (txType) sp.set("type", txType);
         if (needWant) sp.set("needWant", needWant);
+        if (memberFilter && memberFilter !== "all") sp.set("memberId", memberFilter);
         sp.set("offset", String(nextOffset));
         sp.set("limit", String(PAGE_SIZE));
 
@@ -253,6 +287,7 @@ function HistoryBody({
       categoryId,
       txType,
       needWant,
+      memberFilter,
       filterLocalTransactions,
       workspace.transactions,
     ]
@@ -377,18 +412,27 @@ function HistoryBody({
 
   return (
     <div className="space-y-4 pb-16">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="font-display text-2xl font-bold tracking-tight">
           {t("history.title")}
         </h1>
-        <button
-          type="button"
-          onClick={() => setShowFilters((v) => !v)}
-          className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl border border-border bg-card px-3.5 text-xs font-medium hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <Filter className="size-4 text-primary" aria-hidden="true" />
-          <span>{t("history.filtersToggle")}</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <Link
+            href="/import"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-border bg-card px-3.5 text-xs font-medium hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Upload className="size-4 text-primary" aria-hidden="true" />
+            <span>{t("history.importLink")}</span>
+          </Link>
+          <button
+            type="button"
+            onClick={() => setShowFilters((v) => !v)}
+            className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl border border-border bg-card px-3.5 text-xs font-medium hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Filter className="size-4 text-primary" aria-hidden="true" />
+            <span>{t("history.filtersToggle")}</span>
+          </button>
+        </div>
       </div>
 
       {/* Search Bar */}
@@ -418,6 +462,13 @@ function HistoryBody({
       </div>
 
       {/* Period Totals Strip (Guaranteed identical to Dashboard & /today math) */}
+      <MemberFilterBar
+        members={workspace.householdMembers}
+        currentUserId={userId}
+        value={memberFilter}
+        onChange={setMemberFilter}
+      />
+
       <div
         aria-label={t("history.periodSummaryLabel")}
         className="grid grid-cols-3 gap-2 rounded-2xl border border-border bg-card p-3 text-xs"
@@ -594,6 +645,12 @@ function HistoryBody({
                 numberFormat={numberFormat}
                 locale={locale}
                 showDate
+                currentUserId={userId}
+                authorLabel={
+                  tx.user_id !== userId
+                    ? (memberNameById.get(tx.user_id) ?? null)
+                    : null
+                }
                 onEdit={setEditingTx}
                 onDuplicate={(row) => void handleDuplicateTx(row)}
                 onDelete={(row) => void handleDeleteTx(row)}
@@ -624,6 +681,14 @@ function HistoryBody({
           </div>
         </>
       )}
+
+      <ExportCard
+        transactions={workspace.transactions}
+        categories={workspace.categories}
+        currency={currency}
+        numberFormat={numberFormat}
+        todayDate={todayDate}
+      />
 
       {editingTx && (
         <EditTransactionModal

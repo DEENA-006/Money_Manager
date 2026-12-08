@@ -11,6 +11,7 @@ import {
   type LocalTransaction,
 } from "@/lib/offline/db";
 import { syncPaletteFromServer } from "@/lib/offline/palette-sync";
+import type { HouseholdMemberSummary } from "@/lib/household/context";
 import type { RecurringRuleRow } from "@/lib/recurring/processor";
 import type {
   BillDueRecord,
@@ -36,6 +37,7 @@ export interface WorkspaceSnapshot {
   plannedExpenses: PlannedExpenseRecord[];
   loans: LoanRecord[];
   billsDues: BillDueRecord[];
+  householdMembers: HouseholdMemberSummary[];
   pendingTransactionCount: number;
   reload: () => Promise<void>;
   setCategories: React.Dispatch<React.SetStateAction<LocalCategory[]>>;
@@ -84,12 +86,16 @@ export function useWorkspaceData(
   const [billsDues, setBillsDues] = React.useState<BillDueRecord[]>(
     initialDecisions?.billsDues ?? []
   );
+  const [householdMembers, setHouseholdMembers] = React.useState<
+    HouseholdMemberSummary[]
+  >([]);
   const [pendingTransactionCount, setPendingTransactionCount] = React.useState(0);
 
   const loadFromDexie = React.useCallback(async (uid: string) => {
     const db = getLocalDb();
+    const s = await db.settings.get(uid);
+    const activeHouseholdId = s?.active_household_id ?? null;
     const [
-      s,
       cats,
       scs,
       txs,
@@ -102,7 +108,6 @@ export function useWorkspaceData(
       localLoans,
       localBills,
     ] = await Promise.all([
-      db.settings.get(uid),
       db.categories.where("user_id").equals(uid).sortBy("sort_order"),
       db.shortcuts
         .where("user_id")
@@ -110,9 +115,14 @@ export function useWorkspaceData(
         .filter((r) => !r.deleted_at)
         .toArray(),
       db.transactions
-        .where("user_id")
-        .equals(uid)
-        .filter((r) => !r.deleted_at)
+        .filter(
+          (r) =>
+            !r.deleted_at &&
+            (r.user_id === uid ||
+              (activeHouseholdId !== null &&
+                r.household_id === activeHouseholdId &&
+                !r.is_private))
+        )
         .toArray(),
       db.dailyLogs.where("user_id").equals(uid).toArray(),
       db.summaryCache.get(uid),
@@ -195,6 +205,7 @@ export function useWorkspaceData(
         plannedExpenses?: PlannedExpenseRecord[];
         loans?: LoanRecord[];
         billsDues?: BillDueRecord[];
+        householdMembers?: HouseholdMemberSummary[];
       };
 
       const db = getLocalDb();
@@ -238,13 +249,10 @@ export function useWorkspaceData(
             await db.shortcuts.bulkPut(data.shortcuts);
           }
 
-          // Preserve pending offline transactions & daily logs while merging server state
+          // Preserve pending offline transactions & daily logs while purging stale removed-household cache
           const serverTxMap = new Map(data.transactions.map((t) => [t.id, t]));
-          const localTx = await db.transactions
-            .where("user_id")
-            .equals(userId)
-            .toArray();
-          for (const lt of localTx) {
+          const allCachedTx = await db.transactions.toArray();
+          for (const lt of allCachedTx) {
             if (!pendingTxIds.has(lt.id) && !serverTxMap.has(lt.id)) {
               await db.transactions.delete(lt.id);
             }
@@ -306,6 +314,9 @@ export function useWorkspaceData(
       if (Array.isArray(data.plannedExpenses)) setPlannedExpenses(data.plannedExpenses);
       if (Array.isArray(data.loans)) setLoans(data.loans);
       if (Array.isArray(data.billsDues)) setBillsDues(data.billsDues);
+      if (Array.isArray(data.householdMembers)) {
+        setHouseholdMembers(data.householdMembers);
+      }
       setRecurringRules(data.recurringRules);
       await loadFromDexie(userId);
     } catch {
@@ -339,6 +350,7 @@ export function useWorkspaceData(
     plannedExpenses,
     loans,
     billsDues,
+    householdMembers,
     pendingTransactionCount,
     reload,
     setCategories,

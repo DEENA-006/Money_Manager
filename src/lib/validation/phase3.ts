@@ -7,4 +7,5 @@ export type PeriodMode = z.infer<typeof periodModeSchema>;
 export const analyticsQuerySchema = z.object({
   mode: periodModeSchema.default("month"),
   anchor: isoDateSchema.optional(),
+  memberId: z.string().trim().max(64).optional(),
 });

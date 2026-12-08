@@ -7,12 +7,13 @@ import {
   historyQuerySchema,
   isoDateSchema,
   transactionCreateSchema,
+  uuidSchema,
 } from "@/lib/validation/phase1";
 import { evaluateUserBudgetAlerts } from "@/lib/decisions/due-reminders";
 import { APP_CONFIG } from "@/config/app";
 
 export async function GET(request: Request) {
-  const { errorResponse, supabase } = await requireAuthenticatedApi();
+  const { errorResponse, supabase, user } = await requireAuthenticatedApi();
   if (errorResponse) return errorResponse;
 
   const { searchParams } = new URL(request.url);
@@ -48,6 +49,7 @@ export async function GET(request: Request) {
     categoryId: searchParams.get("categoryId") ?? undefined,
     type: searchParams.get("type") ?? undefined,
     needWant: searchParams.get("needWant") ?? undefined,
+    memberId: searchParams.get("memberId") ?? undefined,
     offset: searchParams.get("offset") ?? undefined,
     limit: searchParams.get("limit") ?? undefined,
   });
@@ -56,8 +58,17 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "Invalid history filters" }, { status: 400 });
   }
 
-  const { q, startDate, endDate, categoryId, type, needWant, offset, limit } =
+  const { q, startDate, endDate, categoryId, type, needWant, memberId, offset, limit } =
     parsed.data;
+
+  let resolvedMemberUuid: string | null = null;
+  if (memberId && memberId !== "all") {
+    if (memberId === "me") {
+      resolvedMemberUuid = user.id;
+    } else if (uuidSchema.safeParse(memberId).success) {
+      resolvedMemberUuid = memberId;
+    }
+  }
 
   let query = supabase
     .from("transactions")
@@ -67,6 +78,7 @@ export async function GET(request: Request) {
     .order("tx_at", { ascending: false })
     .range(offset, offset + limit);
 
+  if (resolvedMemberUuid) query = query.eq("user_id", resolvedMemberUuid);
   if (startDate) query = query.gte("tx_date", startDate);
   if (endDate) query = query.lte("tx_date", endDate);
   if (categoryId) query = query.eq("category_id", categoryId);
@@ -84,14 +96,24 @@ export async function GET(request: Request) {
   const [listRes, summaryRes] = await Promise.all([
     query,
     includeSummary
-      ? supabase.rpc("fn_history_summary", {
-          p_start_date: startDate ?? null,
-          p_end_date: endDate ?? null,
-          p_category_id: categoryId ?? null,
-          p_type: type ?? null,
-          p_need_want: needWant ?? null,
-          p_q: q ?? null,
-        })
+      ? resolvedMemberUuid
+        ? supabase.rpc("fn_history_summary_member", {
+            p_start_date: startDate ?? null,
+            p_end_date: endDate ?? null,
+            p_category_id: categoryId ?? null,
+            p_type: type ?? null,
+            p_need_want: needWant ?? null,
+            p_q: q ?? null,
+            p_member_id: resolvedMemberUuid,
+          })
+        : supabase.rpc("fn_history_summary", {
+            p_start_date: startDate ?? null,
+            p_end_date: endDate ?? null,
+            p_category_id: categoryId ?? null,
+            p_type: type ?? null,
+            p_need_want: needWant ?? null,
+            p_q: q ?? null,
+          })
       : Promise.resolve({ data: null, error: null }),
   ]);
 
@@ -225,6 +247,7 @@ export async function POST(request: Request) {
       household_id: input.household_id ?? null,
       category_id: input.category_id ?? null,
       ...(input.goal_id ? { goal_id: input.goal_id } : {}),
+      ...(input.import_batch_id ? { import_batch_id: input.import_batch_id } : {}),
       type: input.type,
       amount: input.amount,
       currency,

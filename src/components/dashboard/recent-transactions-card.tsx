@@ -34,6 +34,8 @@ interface RecentTransactionsCardProps {
   onRetry: () => void;
   onAddTransaction: () => void;
   titleOverride?: string;
+  currentUserId?: string;
+  memberNameById?: Map<string, string>;
 }
 
 export function RecentTransactionsCard({
@@ -48,6 +50,8 @@ export function RecentTransactionsCard({
   onRetry,
   onAddTransaction,
   titleOverride,
+  currentUserId,
+  memberNameById,
 }: RecentTransactionsCardProps) {
   const { t } = useI18n();
   const bcp47 = LOCALE_LABELS[locale].bcp47;
@@ -131,9 +135,18 @@ export function RecentTransactionsCard({
                       <p className="truncate text-sm font-semibold text-foreground">
                         {primaryLabel}
                       </p>
-                      <p className="text-[11px] text-muted-foreground tabular-nums">
-                        {formattedDate}
-                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground tabular-nums">
+                        <span>{formattedDate}</span>
+                        {memberNameById &&
+                          currentUserId &&
+                          tx.user_id &&
+                          tx.user_id !== currentUserId && (
+                            <span className="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-foreground">
+                              {memberNameById.get(tx.user_id) ??
+                                t("household.memberRole")}
+                            </span>
+                          )}
+                      </div>
                     </div>
                   </div>
 

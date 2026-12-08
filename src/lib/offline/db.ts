@@ -32,6 +32,7 @@ export interface LocalTransaction {
   source: "manual" | "voice" | "import" | "recurring";
   client_tx_id: string;
   recurring_rule_id: string | null;
+  import_batch_id?: string | null;
   created_at: string;
   updated_at: string;
   deleted_at: string | null;
@@ -93,6 +94,12 @@ export interface LocalSettings {
   budget_alerts_enabled?: boolean;
   due_reminders_enabled?: boolean;
   due_reminder_days_before?: number[];
+  app_lock_enabled?: boolean;
+  app_lock_pin_set?: boolean;
+  app_lock_timeout_seconds?: 0 | 60 | 300 | 900 | 1800;
+  app_lock_biometric_enabled?: boolean;
+  weekly_backup_enabled?: boolean;
+  last_weekly_backup_at?: string | null;
   week_start_day: "sunday" | "monday" | "saturday";
   theme: ThemePreference;
   palette?: ThemePalette;

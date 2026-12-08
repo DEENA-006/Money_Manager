@@ -1,11 +1,21 @@
 "use client";
 
 import * as React from "react";
-import { X } from "lucide-react";
+import { FileText, LoaderCircle, Paperclip, Trash2, X } from "lucide-react";
 import type { LocalCategory, LocalTransaction } from "@/lib/offline/db";
 import { resolveCategoryLabel } from "@/lib/categories/defaults";
+import { prepareReceiptFileForUpload } from "@/lib/receipts/client-compress";
+import { MAX_RECEIPT_FILES } from "@/lib/validation/phase5";
 import { positiveMoneySchema, isoDateSchema } from "@/lib/validation/phase1";
 import { useI18n } from "@/components/providers/i18n-provider";
+
+interface ReceiptListItem {
+  id: string;
+  file_name: string;
+  mime_type: string;
+  file_size: number;
+  signedUrl: string | null;
+}
 
 interface EditTransactionModalProps {
   transaction: LocalTransaction;
@@ -54,6 +64,80 @@ export function EditTransactionModal({
   const [isPrivate, setIsPrivate] = React.useState(transaction.is_private);
   const [saving, setSaving] = React.useState(false);
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
+  const [receipts, setReceipts] = React.useState<ReceiptListItem[]>([]);
+  const [loadingReceipts, setLoadingReceipts] = React.useState(true);
+  const [uploadingReceipt, setUploadingReceipt] = React.useState(false);
+  const [receiptError, setReceiptError] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    let active = true;
+    fetch(`/api/transactions/${transaction.id}/receipts`, { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { receipts?: ReceiptListItem[] } | null) => {
+        if (active && data?.receipts) {
+          setReceipts(data.receipts);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoadingReceipts(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [transaction.id]);
+
+  const handleUploadModalReceipt = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setReceiptError(null);
+    if (receipts.length >= MAX_RECEIPT_FILES) {
+      setReceiptError(t("add.receiptMaxReached"));
+      return;
+    }
+    const prepared = await prepareReceiptFileForUpload(file);
+    if (!prepared.ok) {
+      setReceiptError(
+        prepared.code === "too_large"
+          ? t("add.receiptTooLarge")
+          : t("add.receiptInvalidType")
+      );
+      return;
+    }
+    setUploadingReceipt(true);
+    try {
+      const fd = new FormData();
+      fd.append("file", prepared.file);
+      const res = await fetch(`/api/transactions/${transaction.id}/receipts`, {
+        method: "POST",
+        body: fd,
+      });
+      if (!res.ok) {
+        setReceiptError(t("add.receiptUploadFailed"));
+        return;
+      }
+      const data = (await res.json()) as { receipt?: ReceiptListItem };
+      if (data.receipt) {
+        setReceipts((prev) => [...prev, data.receipt!]);
+      }
+    } finally {
+      setUploadingReceipt(false);
+    }
+  };
+
+  const handleDeleteModalReceipt = async (receiptId: string) => {
+    setReceiptError(null);
+    const res = await fetch(
+      `/api/transactions/${transaction.id}/receipts/${receiptId}`,
+      { method: "DELETE" }
+    );
+    if (res.ok) {
+      setReceipts((prev) => prev.filter((r) => r.id !== receiptId));
+    } else {
+      setReceiptError(t("add.receiptDeleteFailed"));
+    }
+  };
 
   const typeCategories = categories.filter((c) => c.type === type);
 
@@ -99,7 +183,7 @@ export function EditTransactionModal({
     >
       <form
         onSubmit={handleSubmit}
-        className="w-full max-w-md space-y-3 rounded-3xl border border-border bg-card p-5 shadow-xl"
+        className="max-h-[90vh] w-full max-w-md space-y-3 overflow-y-auto rounded-3xl border border-border bg-card p-5 shadow-xl"
       >
         <div className="flex items-center justify-between gap-2">
           <h2 id="edit-tx-title" className="text-base font-semibold">
@@ -242,6 +326,104 @@ export function EditTransactionModal({
             <span>{t("add.privateLabel")}</span>
           </label>
         )}
+
+        {/* Receipts section (signed URLs) */}
+        <div className="space-y-2 rounded-2xl border border-border bg-background/60 p-3">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-semibold">{t("add.attachReceiptTitle")}</p>
+              <p className="text-[11px] text-muted-foreground">
+                {t("add.attachReceiptHint", {
+                  count: receipts.length,
+                  max: MAX_RECEIPT_FILES,
+                })}
+              </p>
+            </div>
+            {receipts.length < MAX_RECEIPT_FILES && (
+              <label className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-xl border border-border bg-card px-2.5 text-xs font-semibold hover:bg-muted">
+                {uploadingReceipt ? (
+                  <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Paperclip className="size-3.5 text-primary" aria-hidden="true" />
+                )}
+                <span>{t("add.attachReceiptButton")}</span>
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,application/pdf,.pdf,.jpg,.jpeg,.png,.webp"
+                  onChange={(e) => void handleUploadModalReceipt(e)}
+                  className="sr-only"
+                />
+              </label>
+            )}
+          </div>
+
+          {receiptError && (
+            <p role="alert" className="text-xs font-medium text-expense">
+              {receiptError}
+            </p>
+          )}
+
+          {loadingReceipts ? (
+            <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+              <LoaderCircle className="size-3 animate-spin" aria-hidden="true" />
+              <span>{t("common.loading")}</span>
+            </p>
+          ) : receipts.length === 0 ? (
+            <p className="text-[11px] text-muted-foreground">
+              {t("add.noReceiptsAttached")}
+            </p>
+          ) : (
+            <ul className="space-y-2">
+              {receipts.map((r) => (
+                <li
+                  key={r.id}
+                  className="flex items-center justify-between gap-2 rounded-xl border border-border bg-card p-2 text-xs"
+                >
+                  {r.signedUrl && r.mime_type.startsWith("image/") ? (
+                    <a
+                      href={r.signedUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex min-w-0 flex-1 items-center gap-2 hover:underline"
+                    >
+                      {/* Short-lived signed storage URLs should not pass through next/image cache */}
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={r.signedUrl}
+                        alt={r.file_name}
+                        className="size-10 shrink-0 rounded-lg object-cover"
+                      />
+                      <span className="truncate">{r.file_name}</span>
+                    </a>
+                  ) : r.signedUrl ? (
+                    <a
+                      href={r.signedUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex min-w-0 flex-1 items-center gap-2 text-primary hover:underline"
+                    >
+                      <FileText className="size-5 shrink-0" aria-hidden="true" />
+                      <span className="truncate">{r.file_name}</span>
+                    </a>
+                  ) : (
+                    <span className="truncate text-muted-foreground">
+                      {r.file_name}
+                    </span>
+                  )}
+
+                  <button
+                    type="button"
+                    aria-label={t("add.removeReceiptAria")}
+                    onClick={() => void handleDeleteModalReceipt(r.id)}
+                    className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-expense"
+                  >
+                    <Trash2 className="size-3.5" aria-hidden="true" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
 
         {errorMsg && (
           <p role="alert" className="text-xs font-medium text-expense">
