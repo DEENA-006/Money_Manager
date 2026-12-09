@@ -3,6 +3,7 @@ import { APP_CONFIG } from "@/config/app";
 import { requireAuthenticatedApi } from "@/lib/api/auth";
 import { localDateTimeToUtcIso } from "@/lib/datetime/timezone";
 import { evaluateUserBudgetAlerts } from "@/lib/decisions/due-reminders";
+import { evaluateUserUnusualSpendingAlerts } from "@/lib/alerts/unusual-spending";
 import { normalizeMerchantKey } from "@/lib/import/upi-parser";
 import { parseDecimalMoneyToMinor } from "@/lib/money/amount";
 import { normalizeDuplicateItem } from "@/lib/offline/sync";
@@ -194,7 +195,10 @@ export async function POST(request: Request) {
   }
 
   if (insertedTxs.some((tx) => tx.type === "expense")) {
-    await evaluateUserBudgetAlerts(supabase, user.id, new Date()).catch(() => {});
+    await Promise.all([
+      evaluateUserBudgetAlerts(supabase, user.id, new Date()).catch(() => {}),
+      evaluateUserUnusualSpendingAlerts(supabase, user.id, new Date()).catch(() => {}),
+    ]);
   }
 
   return NextResponse.json(

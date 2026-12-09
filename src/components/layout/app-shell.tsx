@@ -94,12 +94,14 @@ interface AppNotificationItem {
     | "weekly_summary"
     | "budget_alert"
     | "due_reminder"
+    | "unusual_spending"
     | "system";
   title: string;
   body: string;
   link: string | null;
   read_at: string | null;
   created_at: string;
+  unusual_alert_id?: string | null;
 }
 
 function SyncPill({ compact = false }: { compact?: boolean }) {
@@ -265,6 +267,7 @@ function AppShellInner({
   const [notifications, setNotifications] = React.useState<AppNotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = React.useState(0);
   const [markingAllRead, setMarkingAllRead] = React.useState(false);
+  const [markingNormalId, setMarkingNormalId] = React.useState<string | null>(null);
 
   const notifRef = React.useRef<HTMLDivElement | null>(null);
   const userMenuRef = React.useRef<HTMLDivElement | null>(null);
@@ -412,6 +415,40 @@ function AppShellInner({
     }
   };
 
+  const handleMarkUnusualNormal = async (item: AppNotificationItem) => {
+    setMarkingNormalId(item.id);
+    const nowIso = new Date().toISOString();
+    const wasUnread = !item.read_at;
+    setNotifications((prev) =>
+      prev.map((n) =>
+        n.id === item.id
+          ? { ...n, read_at: n.read_at ?? nowIso, unusual_alert_id: null }
+          : n
+      )
+    );
+    if (wasUnread) {
+      setUnreadCount((prev) => Math.max(0, prev - 1));
+    }
+    try {
+      await fetch("/api/alerts/unusual/feedback", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          alertId: item.unusual_alert_id ?? undefined,
+          notificationId: item.id,
+          action: "normal",
+        }),
+      });
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new Event("mm:alerts-refresh"));
+      }
+    } catch {
+      // Optimistic feedback state retained cleanly
+    } finally {
+      setMarkingNormalId(null);
+    }
+  };
+
   const handleMarkAllRead = async () => {
     if (unreadCount === 0 || markingAllRead) return;
     setMarkingAllRead(true);
@@ -474,33 +511,51 @@ function AppShellInner({
         <ul className="max-h-72 space-y-1.5 overflow-y-auto pr-0.5">
           {notifications.map((item) => {
             const isUnread = !item.read_at;
+            const showNormalAction =
+              item.type === "unusual_spending" && Boolean(item.unusual_alert_id);
             return (
               <li key={item.id}>
-                <button
-                  type="button"
-                  onClick={() => void handleMarkNotificationRead(item)}
+                <div
                   className={cn(
-                    "w-full cursor-pointer rounded-xl border p-2.5 text-left transition-colors hover:bg-muted",
+                    "w-full rounded-xl border p-2.5 transition-colors",
                     isUnread
                       ? "border-primary/25 bg-accent/60"
                       : "border-border bg-background/50"
                   )}
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="text-xs font-semibold text-foreground">
-                      {item.title}
-                    </span>
-                    {isUnread && (
-                      <span
-                        className="mt-1 size-2 shrink-0 rounded-full bg-primary"
-                        aria-hidden="true"
-                      />
-                    )}
-                  </div>
-                  <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
-                    {item.body}
-                  </p>
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleMarkNotificationRead(item)}
+                    className="w-full cursor-pointer rounded-lg text-left hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="text-xs font-semibold text-foreground">
+                        {item.title}
+                      </span>
+                      {isUnread && (
+                        <span
+                          className="mt-1 size-2 shrink-0 rounded-full bg-primary"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </div>
+                    <p className="mt-0.5 line-clamp-3 text-xs text-muted-foreground">
+                      {item.body}
+                    </p>
+                  </button>
+                  {showNormalAction && (
+                    <div className="mt-2 flex items-center justify-end border-t border-border/60 pt-2">
+                      <button
+                        type="button"
+                        disabled={markingNormalId === item.id}
+                        onClick={() => void handleMarkUnusualNormal(item)}
+                        className="inline-flex min-h-9 cursor-pointer items-center rounded-lg border border-border bg-card px-2.5 text-[11px] font-semibold text-foreground hover:bg-muted disabled:opacity-50"
+                      >
+                        {t("alerts.thisIsNormalButton")}
+                      </button>
+                    </div>
+                  )}
+                </div>
               </li>
             );
           })}

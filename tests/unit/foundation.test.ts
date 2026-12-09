@@ -242,6 +242,9 @@ describe("i18n translation files", () => {
     ]) {
       referencedKeys.add(`household.actions.${act}`);
     }
+    for (const sev of ["low", "medium", "high"]) {
+      referencedKeys.add(`alerts.sensitivity.${sev}`);
+    }
     for (const pack of DEFAULT_CATEGORY_PACK) {
       referencedKeys.add(`categories.${pack.systemKey}`);
     }

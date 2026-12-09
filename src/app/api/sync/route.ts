@@ -3,6 +3,7 @@ import { requireAuthenticatedApi } from "@/lib/api/auth";
 import { syncBatchSchema } from "@/lib/validation/phase1";
 import { localDateTimeToUtcIso } from "@/lib/datetime/timezone";
 import { evaluateUserBudgetAlerts } from "@/lib/decisions/due-reminders";
+import { evaluateUserUnusualSpendingAlerts } from "@/lib/alerts/unusual-spending";
 import { APP_CONFIG } from "@/config/app";
 
 export async function POST(request: Request) {
@@ -158,7 +159,10 @@ export async function POST(request: Request) {
   }
 
   if (appliedTransactions.some((tx) => tx.type === "expense")) {
-    await evaluateUserBudgetAlerts(supabase, user.id, new Date()).catch(() => {});
+    await Promise.all([
+      evaluateUserBudgetAlerts(supabase, user.id, new Date()).catch(() => {}),
+      evaluateUserUnusualSpendingAlerts(supabase, user.id, new Date()).catch(() => {}),
+    ]);
   }
 
   return NextResponse.json({

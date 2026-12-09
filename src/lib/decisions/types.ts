@@ -96,10 +96,38 @@ export interface BillDueRecord {
   updated_at: string;
 }
 
+export type UnusualAlertRuleType = "daily_spike" | "single_expense" | "category_spike";
+export type UnusualAlertSensitivity = "low" | "medium" | "high";
+
+export interface UnusualAlertRecord {
+  id: string;
+  user_id: string;
+  alert_key: string;
+  rule_type: UnusualAlertRuleType;
+  pattern_key: string;
+  category_id: string | null;
+  transaction_id: string | null;
+  notification_id: string | null;
+  local_date: string;
+  month_key: string;
+  amount: string;
+  baseline_amount: string;
+  percent_above: number;
+  reason_key: string;
+  reason_params: Record<string, string | number>;
+  title: string;
+  body: string;
+  link: string;
+  status: "active" | "dismissed" | "normal";
+  resolved_at: string | null;
+  created_at: string;
+}
+
 export interface Phase4WorkspaceBundle {
   budgets: BudgetRecord[];
   goals: SavingsGoalRecord[];
   plannedExpenses: PlannedExpenseRecord[];
   loans: LoanRecord[];
   billsDues: BillDueRecord[];
+  unusualAlerts?: UnusualAlertRecord[];
 }

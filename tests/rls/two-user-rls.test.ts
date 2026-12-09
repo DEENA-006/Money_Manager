@@ -131,6 +131,10 @@ describe("Two-user PostgreSQL Row Level Security verification (Phase 1 Core Logg
       path.resolve(process.cwd(), "supabase/migrations/0009_phase6_safety_sharing.sql"),
       "utf8"
     );
+    const sql10 = fs.readFileSync(
+      path.resolve(process.cwd(), "supabase/migrations/0010_phase7_unusual_alerts.sql"),
+      "utf8"
+    );
     await db.exec(sql1);
     await db.exec(sql3);
     await db.exec(sql4);
@@ -139,6 +143,7 @@ describe("Two-user PostgreSQL Row Level Security verification (Phase 1 Core Logg
     await db.exec(sql7);
     await db.exec(sql8);
     await db.exec(sql9);
+    await db.exec(sql10);
 
     await db.query(
       "INSERT INTO auth.users (id, email) VALUES ($1, $2), ($3, $4), ($5, $6)",
@@ -1220,5 +1225,86 @@ describe("Two-user PostgreSQL Row Level Security verification (Phase 1 Core Logg
       );
       expect(actSeen).toHaveLength(0);
     });
+  });
+
+  it("isolates unusual_alerts, unusual_alert_feedback, settings sensitivity constraints, and 'unusual_spending' notifications across 3 users (Phase 7)", async () => {
+    // Invalid sensitivity value must be rejected by CHECK constraint in its own rollback-safe transaction
+    await expect(
+      asUser(USER_A, (run) =>
+        run(
+          "UPDATE public.settings SET unusual_alert_sensitivity = 'extreme' WHERE user_id = $1",
+          [USER_A.id]
+        )
+      )
+    ).rejects.toThrow();
+
+    const aAlertId = await asUser(USER_A, async (run) => {
+      await run(
+        `UPDATE public.settings
+         SET unusual_alerts_enabled = true,
+             unusual_alert_sensitivity = 'high',
+             unusual_alerts_push_enabled = false
+         WHERE user_id = $1`,
+        [USER_A.id]
+      );
+
+      const { rows: notifRows } = await run(
+        `INSERT INTO public.notifications (user_id, type, title, body, link)
+         VALUES ($1, 'unusual_spending', 'Food spending surge', 'Food is 60% higher than your 3-month average.', '/history?type=expense')
+         RETURNING id`,
+        [USER_A.id]
+      );
+      const notifId = String(notifRows[0]!.id);
+
+      const { rows: alertRows } = await run(
+        `INSERT INTO public.unusual_alerts (
+           user_id, alert_key, rule_type, pattern_key, notification_id,
+           local_date, month_key, amount, baseline_amount, percent_above,
+           reason_key, reason_params, title, body, link, status
+         )
+         VALUES (
+           $1, 'unusual:cat:food:2026-12', 'category_spike', 'category_spike:food', $2,
+           '2026-12-09', '2026-12', 4800.00, 3000.00, 60,
+           'alerts.reasons.categorySpike', '{"category":"Food","pct":60}'::jsonb,
+           'Food spending surge', 'Food is 60% higher than your 3-month average.',
+           '/history?type=expense', 'active'
+         )
+         RETURNING id`,
+        [USER_A.id, notifId]
+      );
+
+      await run(
+        `INSERT INTO public.unusual_alert_feedback (user_id, pattern_key, rule_type, learned_threshold)
+         VALUES ($1, 'daily_spike:global', 'daily_spike', 5000.00)`,
+        [USER_A.id]
+      );
+
+      return String(alertRows[0]!.id);
+    });
+
+    // Neither co-household USER_B nor outsider USER_C can read or modify User A's alerts or feedback
+    for (const other of [USER_B, USER_C]) {
+      await asUser(other, async (run) => {
+        const { rows: alertsSeen } = await run("SELECT id FROM public.unusual_alerts");
+        expect(alertsSeen).toHaveLength(0);
+
+        const { rows: fbSeen } = await run(
+          "SELECT id FROM public.unusual_alert_feedback"
+        );
+        expect(fbSeen).toHaveLength(0);
+
+        const { rows: upd } = await run(
+          "UPDATE public.unusual_alerts SET status = 'normal' WHERE id = $1 RETURNING id",
+          [aAlertId]
+        );
+        expect(upd).toHaveLength(0);
+
+        const { rows: del } = await run(
+          "DELETE FROM public.unusual_alerts WHERE id = $1 RETURNING id",
+          [aAlertId]
+        );
+        expect(del).toHaveLength(0);
+      });
+    }
   });
 });

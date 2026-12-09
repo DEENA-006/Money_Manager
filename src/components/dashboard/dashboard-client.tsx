@@ -412,6 +412,50 @@ export function DashboardClient({
         : (initialDecisions?.plannedExpenses ?? []),
     [workspace.plannedExpenses, workspace.loading, initialDecisions]
   );
+  const [dismissedAlertKeys, setDismissedAlertKeys] = React.useState<string[]>([]);
+  const activeUnusualAlerts = React.useMemo(() => {
+    const source =
+      workspace.unusualAlerts.length > 0 || !workspace.loading
+        ? workspace.unusualAlerts
+        : (initialDecisions?.unusualAlerts ?? []);
+    if (dismissedAlertKeys.length === 0) return source;
+    const blocked = new Set(dismissedAlertKeys);
+    return source.filter((a) => !blocked.has(a.id) && !blocked.has(a.pattern_key));
+  }, [
+    workspace.unusualAlerts,
+    workspace.loading,
+    initialDecisions,
+    dismissedAlertKeys,
+  ]);
+
+  const handleMarkUnusualAlertNormal = React.useCallback(
+    async (alertId: string) => {
+      const target = activeUnusualAlerts.find((a) => a.id === alertId);
+      setDismissedAlertKeys((prev) => [
+        ...prev,
+        alertId,
+        ...(target?.pattern_key ? [target.pattern_key] : []),
+      ]);
+      workspace.setUnusualAlerts((prev) =>
+        prev.filter(
+          (a) => a.id !== alertId && (!target || a.pattern_key !== target.pattern_key)
+        )
+      );
+      try {
+        await fetch("/api/alerts/unusual/feedback", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ alertId, action: "normal" }),
+        });
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new Event("mm:notifications-refresh"));
+        }
+      } catch {
+        // Optimistic dismissal kept cleanly
+      }
+    },
+    [activeUnusualAlerts, workspace]
+  );
 
   const currentMonthKey = todayDate.slice(0, 7);
 
@@ -704,6 +748,8 @@ export function DashboardClient({
               loading={isLoading}
               error={workspace.error}
               insights={decisionInsights}
+              unusualAlerts={activeUnusualAlerts}
+              onMarkAlertNormal={handleMarkUnusualAlertNormal}
               onRetry={() => void workspace.reload()}
             />
           </div>

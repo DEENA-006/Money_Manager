@@ -1036,5 +1036,30 @@
     "memberFilterPrefix": "Member",
     "filterAll": "All",
     "filterMe": "Me"
+  },
+  "alerts": {
+    "cardTitle": "Unusual spending alerts",
+    "viewEntriesLink": "View related entries",
+    "thisIsNormalButton": "This is normal",
+    "settingsEnabledToggle": "Unusual spending alerts",
+    "settingsEnabledHint": "Detect high daily totals, outlier purchases, or 3-month category surges using local rules.",
+    "settingsSensitivityLabel": "Alert sensitivity",
+    "sensitivity": {
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High"
+    },
+    "settingsPushToggle": "Push notifications for unusual spending",
+    "settingsPushHint": "Send push notifications in addition to the notification bell.",
+    "titles": {
+      "dailySpike": "Unusual daily spending",
+      "singleExpense": "Higher than usual expense",
+      "categorySpike": "{category} spending surge"
+    },
+    "reasons": {
+      "dailySpike": "Today's total ({amount}) is {pct}% higher than your 60-day daily average ({average}).",
+      "singleExpense": "{item} ({amount}) is {pct}% higher than your typical {category} spend ({typical}).",
+      "categorySpike": "{category} is {pct}% higher than your 3-month average ({current} vs {average})."
+    }
   }
 }

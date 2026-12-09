@@ -157,6 +157,15 @@ function SettingsBody({
       ? effective.due_reminder_days_before
       : [3, 1]
   );
+  const [unusualAlertsEnabled, setUnusualAlertsEnabled] = React.useState(
+    effective?.unusual_alerts_enabled ?? true
+  );
+  const [unusualAlertSensitivity, setUnusualAlertSensitivity] = React.useState<
+    "low" | "medium" | "high"
+  >(effective?.unusual_alert_sensitivity ?? "medium");
+  const [unusualAlertsPushEnabled, setUnusualAlertsPushEnabled] = React.useState(
+    effective?.unusual_alerts_push_enabled ?? true
+  );
   const [telegramLinked, setTelegramLinked] = React.useState(
     effective?.telegram_linked ?? false
   );
@@ -216,6 +225,9 @@ function SettingsBody({
       budget_alerts_enabled: budgetAlertsEnabled,
       due_reminders_enabled: dueRemindersEnabled,
       due_reminder_days_before: dueReminderDaysBefore,
+      unusual_alerts_enabled: unusualAlertsEnabled,
+      unusual_alert_sensitivity: unusualAlertSensitivity,
+      unusual_alerts_push_enabled: unusualAlertsPushEnabled,
       monthly_income: monthlyIncome.trim() || null,
       monthly_savings_goal: savingsGoal.trim() || null,
     });
@@ -692,6 +704,75 @@ function SettingsBody({
                 </div>
               </div>
             )}
+
+            <div className="space-y-3 border-t border-border/70 pt-3">
+              <label className="flex min-h-11 cursor-pointer items-start gap-2.5 text-xs font-medium">
+                <input
+                  type="checkbox"
+                  checked={unusualAlertsEnabled}
+                  onChange={(e) => setUnusualAlertsEnabled(e.target.checked)}
+                  data-testid="unusual-alerts-toggle"
+                  className="mt-0.5 size-4 accent-primary"
+                />
+                <span className="space-y-0.5">
+                  <span className="block text-foreground">
+                    {t("alerts.settingsEnabledToggle")}
+                  </span>
+                  <span className="block text-[11px] font-normal text-muted-foreground">
+                    {t("alerts.settingsEnabledHint")}
+                  </span>
+                </span>
+              </label>
+
+              <div className="space-y-1.5 pl-6">
+                <p className="text-xs font-medium text-foreground">
+                  {t("alerts.settingsSensitivityLabel")}
+                </p>
+                <div
+                  role="group"
+                  aria-label={t("alerts.settingsSensitivityLabel")}
+                  className="flex flex-wrap gap-2"
+                >
+                  {(["low", "medium", "high"] as const).map((level) => {
+                    const selected = unusualAlertSensitivity === level;
+                    return (
+                      <button
+                        key={level}
+                        type="button"
+                        aria-pressed={selected}
+                        data-testid={`unusual-sensitivity-${level}`}
+                        onClick={() => setUnusualAlertSensitivity(level)}
+                        className={`min-h-9 cursor-pointer rounded-full border px-3.5 text-xs font-semibold transition-colors ${
+                          selected
+                            ? "border-primary bg-primary text-primary-foreground"
+                            : "border-border bg-background text-foreground hover:bg-muted"
+                        }`}
+                      >
+                        {t(`alerts.sensitivity.${level}`)}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <label className="flex min-h-11 cursor-pointer items-start gap-2.5 pl-6 text-xs font-medium">
+                <input
+                  type="checkbox"
+                  checked={unusualAlertsPushEnabled}
+                  onChange={(e) => setUnusualAlertsPushEnabled(e.target.checked)}
+                  data-testid="unusual-alerts-push-toggle"
+                  className="mt-0.5 size-4 accent-primary"
+                />
+                <span className="space-y-0.5">
+                  <span className="block text-foreground">
+                    {t("alerts.settingsPushToggle")}
+                  </span>
+                  <span className="block text-[11px] font-normal text-muted-foreground">
+                    {t("alerts.settingsPushHint")}
+                  </span>
+                </span>
+              </label>
+            </div>
           </div>
         </div>
 

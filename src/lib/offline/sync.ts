@@ -168,6 +168,10 @@ export async function saveTransactionOfflineFirst(
       if (res.ok) {
         const body = (await res.json()) as { transaction: LocalTransaction };
         await db.transactions.put(body.transaction);
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new Event("mm:notifications-refresh"));
+          window.dispatchEvent(new Event("mm:alerts-refresh"));
+        }
         return { ok: true, transaction: body.transaction, queuedOffline: false };
       }
 
@@ -263,6 +267,10 @@ export async function updateOrDeleteTransactionOfflineFirst(
       if (res.ok) {
         const body = (await res.json()) as { transaction: LocalTransaction };
         await db.transactions.put(body.transaction);
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new Event("mm:notifications-refresh"));
+          window.dispatchEvent(new Event("mm:alerts-refresh"));
+        }
         return { transaction: body.transaction, queuedOffline: false };
       }
     } catch {
@@ -438,6 +446,14 @@ export async function flushOutboxForUser(userId: string): Promise<{
     });
 
     const remaining = await db.outbox.where("user_id").equals(userId).count();
+    if (
+      typeof window !== "undefined" &&
+      body.appliedTransactions &&
+      body.appliedTransactions.length > 0
+    ) {
+      window.dispatchEvent(new Event("mm:notifications-refresh"));
+      window.dispatchEvent(new Event("mm:alerts-refresh"));
+    }
     return {
       status: remaining === 0 ? "synced" : "pending",
       pendingCount: remaining,

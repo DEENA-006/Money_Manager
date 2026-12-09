@@ -97,13 +97,15 @@ Because Vercel's free Hobby plan rejects cron schedules more frequent than once 
 - Reminders: `GET` or `POST` `https://<your-domain>/api/cron/reminders` — every 15 minutes (`*/15 * * * *`)
 - Recurring entries: `GET` or `POST` `https://<your-domain>/api/cron/recurring` — hourly (`0 * * * *`)
 - Due-date & budget alerts: `GET` or `POST` `https://<your-domain>/api/cron/due-reminders` — hourly (`0 * * * *`) or daily in morning (`0 3 * * *`)
+- Unusual spending alerts (rule-based, batched < 25s): `GET` or `POST` `https://<your-domain>/api/cron/unusual-alerts` — daily (`0 4 * * *`)
 - Weekly cloud backup snapshot (keeps latest 4): `GET` or `POST` `https://<your-domain>/api/cron/weekly-backup` — weekly (`0 2 * * 0`)
 
-And apply Phase 4 and Phase 6 migrations before triggering `/api/cron/due-reminders` and `/api/cron/weekly-backup`:
+And apply Phase 4, Phase 6, and Phase 7 migrations before triggering `/api/cron/due-reminders`, `/api/cron/weekly-backup`, and `/api/cron/unusual-alerts`:
 
 - `supabase/migrations/0007_phase4_decision_tools.sql`
 - `supabase/migrations/0008_phase5_import_export.sql`
 - `supabase/migrations/0009_phase6_safety_sharing.sql`
+- `supabase/migrations/0010_phase7_unusual_alerts.sql`
 
 Send the header:
 

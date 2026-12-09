@@ -130,6 +130,16 @@ export async function getAuthenticatedAppContext(options?: {
         due_reminder_days_before: Array.isArray(row.due_reminder_days_before)
           ? row.due_reminder_days_before
           : [3, 1],
+        unusual_alerts_enabled: row.unusual_alerts_enabled ?? true,
+        unusual_alert_sensitivity: (row.unusual_alert_sensitivity ?? "medium") as
+          "low" | "medium" | "high",
+        unusual_alerts_push_enabled: row.unusual_alerts_push_enabled ?? true,
+        unusual_alerts_enabled: row.unusual_alerts_enabled ?? true,
+        unusual_alert_sensitivity: (row.unusual_alert_sensitivity ?? "medium") as
+          | "low"
+          | "medium"
+          | "high",
+        unusual_alerts_push_enabled: row.unusual_alerts_push_enabled ?? true,
         app_lock_enabled: Boolean(row.app_lock_enabled),
         app_lock_pin_set: Boolean(row.app_lock_pin_hash),
         app_lock_timeout_seconds: (row.app_lock_timeout_seconds ?? 300) as

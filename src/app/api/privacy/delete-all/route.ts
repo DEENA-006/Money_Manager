@@ -69,6 +69,8 @@ export async function POST(request: Request) {
     supabase.from("recurring_rules").delete().eq("user_id", user.id),
     supabase.from("planned_expenses").delete().eq("user_id", user.id),
     supabase.from("bills_dues").delete().eq("user_id", user.id),
+    supabase.from("unusual_alerts").delete().eq("user_id", user.id),
+    supabase.from("unusual_alert_feedback").delete().eq("user_id", user.id),
   ]);
 
   await supabase.from("loans").delete().eq("user_id", user.id);
@@ -94,6 +96,9 @@ export async function POST(request: Request) {
       app_lock_pin_hash: null,
       app_lock_biometric_enabled: false,
       weekly_backup_enabled: false,
+      unusual_alerts_enabled: true,
+      unusual_alert_sensitivity: "medium",
+      unusual_alerts_push_enabled: true,
       active_household_id: null,
       updated_at: new Date().toISOString(),
     })

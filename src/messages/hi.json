@@ -1036,5 +1036,30 @@
     "memberFilterPrefix": "सदस्य",
     "filterAll": "सभी",
     "filterMe": "मैं"
+  },
+  "alerts": {
+    "cardTitle": "असामान्य खर्च अलर्ट",
+    "viewEntriesLink": "संबंधित प्रविष्टियाँ देखें",
+    "thisIsNormalButton": "यह सामान्य है",
+    "settingsEnabledToggle": "असामान्य खर्च अलर्ट",
+    "settingsEnabledHint": "उच्च दैनिक कुल, असामान्य एकल खर्च या 3-माह की श्रेणी बढ़ोतरी को नियमों से पहचानें।",
+    "settingsSensitivityLabel": "अलर्ट संवेदनशीलता",
+    "sensitivity": {
+      "low": "कम",
+      "medium": "मध्यम",
+      "high": "उच्च"
+    },
+    "settingsPushToggle": "असामान्य खर्च के लिए पुश सूचनाएँ",
+    "settingsPushHint": "सूचना घंटी के साथ डिवाइस पर पुश सूचना भी भेजें।",
+    "titles": {
+      "dailySpike": "असामान्य दैनिक खर्च",
+      "singleExpense": "सामान्य से अधिक खर्च",
+      "categorySpike": "{category} खर्च में उछाल"
+    },
+    "reasons": {
+      "dailySpike": "आज का कुल ({amount}) आपके 60-दिन के दैनिक औसत ({average}) से {pct}% अधिक है।",
+      "singleExpense": "{item} ({amount}) आपके सामान्य {category} खर्च ({typical}) से {pct}% अधिक है।",
+      "categorySpike": "{category} आपके 3-माह के औसत से {pct}% अधिक है ({current} बनाम {average})।"
+    }
   }
 }

@@ -10,6 +10,7 @@ import {
   uuidSchema,
 } from "@/lib/validation/phase1";
 import { evaluateUserBudgetAlerts } from "@/lib/decisions/due-reminders";
+import { evaluateUserUnusualSpendingAlerts } from "@/lib/alerts/unusual-spending";
 import { APP_CONFIG } from "@/config/app";
 
 export async function GET(request: Request) {
@@ -269,7 +270,16 @@ export async function POST(request: Request) {
   }
 
   if (input.type === "expense") {
-    await evaluateUserBudgetAlerts(supabase, user.id, new Date()).catch(() => {});
+    await Promise.all([
+      evaluateUserBudgetAlerts(supabase, user.id, new Date()).catch(() => {}),
+      evaluateUserUnusualSpendingAlerts(
+        supabase,
+        user.id,
+        new Date(),
+        null,
+        input.tx_date
+      ).catch(() => {}),
+    ]);
   }
 
   return NextResponse.json({ transaction: data }, { status: 201 });

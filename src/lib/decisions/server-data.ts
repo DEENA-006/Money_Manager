@@ -17,6 +17,7 @@ import type {
   Phase4WorkspaceBundle,
   PlannedExpenseRecord,
   SavingsGoalRecord,
+  UnusualAlertRecord,
 } from "@/lib/decisions/types";
 
 export function attachRateChangesToLoans(
@@ -43,40 +44,54 @@ export async function fetchPhase4WorkspaceBundle(
   supabase: SupabaseClient,
   userId: string
 ): Promise<Phase4WorkspaceBundle> {
-  const [budgetsRes, goalsRes, plannedRes, loansRes, rateChangesRes, billsRes] =
-    await Promise.all([
-      supabase
-        .from("budgets")
-        .select("*")
-        .eq("period", "monthly")
-        .order("created_at", { ascending: true }),
-      supabase
-        .from("savings_goals")
-        .select("*")
-        .eq("is_archived", false)
-        .order("created_at", { ascending: true }),
-      supabase
-        .from("planned_expenses")
-        .select("*")
-        .eq("user_id", userId)
-        .order("planned_date", { ascending: true }),
-      supabase
-        .from("loans")
-        .select("*")
-        .eq("user_id", userId)
-        .order("created_at", { ascending: false }),
-      supabase
-        .from("loan_rate_changes")
-        .select("*")
-        .eq("user_id", userId)
-        .order("effective_date", { ascending: false })
-        .order("created_at", { ascending: false }),
-      supabase
-        .from("bills_dues")
-        .select("*")
-        .eq("user_id", userId)
-        .order("due_date", { ascending: true }),
-    ]);
+  const [
+    budgetsRes,
+    goalsRes,
+    plannedRes,
+    loansRes,
+    rateChangesRes,
+    billsRes,
+    alertsRes,
+  ] = await Promise.all([
+    supabase
+      .from("budgets")
+      .select("*")
+      .eq("period", "monthly")
+      .order("created_at", { ascending: true }),
+    supabase
+      .from("savings_goals")
+      .select("*")
+      .eq("is_archived", false)
+      .order("created_at", { ascending: true }),
+    supabase
+      .from("planned_expenses")
+      .select("*")
+      .eq("user_id", userId)
+      .order("planned_date", { ascending: true }),
+    supabase
+      .from("loans")
+      .select("*")
+      .eq("user_id", userId)
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("loan_rate_changes")
+      .select("*")
+      .eq("user_id", userId)
+      .order("effective_date", { ascending: false })
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("bills_dues")
+      .select("*")
+      .eq("user_id", userId)
+      .order("due_date", { ascending: true }),
+    supabase
+      .from("unusual_alerts")
+      .select("*")
+      .eq("user_id", userId)
+      .eq("status", "active")
+      .order("created_at", { ascending: false })
+      .limit(20),
+  ]);
 
   const rawLoans = (loansRes.data ?? []) as LoanRecord[];
   const rawRateChanges = (rateChangesRes.data ?? []) as LoanRateChangeRecord[];
@@ -87,6 +102,7 @@ export async function fetchPhase4WorkspaceBundle(
     plannedExpenses: (plannedRes.data ?? []) as PlannedExpenseRecord[],
     loans: attachRateChangesToLoans(rawLoans, rawRateChanges),
     billsDues: (billsRes.data ?? []) as BillDueRecord[],
+    unusualAlerts: (alertsRes.data ?? []) as UnusualAlertRecord[],
   };
 }
 

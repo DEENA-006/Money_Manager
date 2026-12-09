@@ -94,6 +94,9 @@ export interface LocalSettings {
   budget_alerts_enabled?: boolean;
   due_reminders_enabled?: boolean;
   due_reminder_days_before?: number[];
+  unusual_alerts_enabled?: boolean;
+  unusual_alert_sensitivity?: "low" | "medium" | "high";
+  unusual_alerts_push_enabled?: boolean;
   app_lock_enabled?: boolean;
   app_lock_pin_set?: boolean;
   app_lock_timeout_seconds?: 0 | 60 | 300 | 900 | 1800;

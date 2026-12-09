@@ -96,6 +96,7 @@ export async function GET() {
     plannedExpenses: decisions.plannedExpenses,
     loans: decisions.loans,
     billsDues: decisions.billsDues,
+    unusualAlerts: decisions.unusualAlerts ?? [],
     household: householdBundle.household,
     householdMembers: householdBundle.members,
   });

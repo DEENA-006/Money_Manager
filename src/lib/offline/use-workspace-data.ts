@@ -20,6 +20,7 @@ import type {
   Phase4WorkspaceBundle,
   PlannedExpenseRecord,
   SavingsGoalRecord,
+  UnusualAlertRecord,
 } from "@/lib/decisions/types";
 
 export interface WorkspaceSnapshot {
@@ -37,6 +38,7 @@ export interface WorkspaceSnapshot {
   plannedExpenses: PlannedExpenseRecord[];
   loans: LoanRecord[];
   billsDues: BillDueRecord[];
+  unusualAlerts: UnusualAlertRecord[];
   householdMembers: HouseholdMemberSummary[];
   pendingTransactionCount: number;
   reload: () => Promise<void>;
@@ -52,6 +54,7 @@ export interface WorkspaceSnapshot {
   setPlannedExpenses: React.Dispatch<React.SetStateAction<PlannedExpenseRecord[]>>;
   setLoans: React.Dispatch<React.SetStateAction<LoanRecord[]>>;
   setBillsDues: React.Dispatch<React.SetStateAction<BillDueRecord[]>>;
+  setUnusualAlerts: React.Dispatch<React.SetStateAction<UnusualAlertRecord[]>>;
 }
 
 export function useWorkspaceData(
@@ -85,6 +88,9 @@ export function useWorkspaceData(
   const [loans, setLoans] = React.useState<LoanRecord[]>(initialDecisions?.loans ?? []);
   const [billsDues, setBillsDues] = React.useState<BillDueRecord[]>(
     initialDecisions?.billsDues ?? []
+  );
+  const [unusualAlerts, setUnusualAlerts] = React.useState<UnusualAlertRecord[]>(
+    initialDecisions?.unusualAlerts ?? []
   );
   const [householdMembers, setHouseholdMembers] = React.useState<
     HouseholdMemberSummary[]
@@ -205,6 +211,7 @@ export function useWorkspaceData(
         plannedExpenses?: PlannedExpenseRecord[];
         loans?: LoanRecord[];
         billsDues?: BillDueRecord[];
+        unusualAlerts?: UnusualAlertRecord[];
         householdMembers?: HouseholdMemberSummary[];
       };
 
@@ -314,6 +321,7 @@ export function useWorkspaceData(
       if (Array.isArray(data.plannedExpenses)) setPlannedExpenses(data.plannedExpenses);
       if (Array.isArray(data.loans)) setLoans(data.loans);
       if (Array.isArray(data.billsDues)) setBillsDues(data.billsDues);
+      if (Array.isArray(data.unusualAlerts)) setUnusualAlerts(data.unusualAlerts);
       if (Array.isArray(data.householdMembers)) {
         setHouseholdMembers(data.householdMembers);
       }
@@ -335,6 +343,23 @@ export function useWorkspaceData(
     return () => window.clearTimeout(timer);
   }, [reload]);
 
+  React.useEffect(() => {
+    if (!userId || typeof window === "undefined") return;
+    const onRefresh = () => {
+      if (typeof navigator !== "undefined" && !navigator.onLine) return;
+      void fetch("/api/alerts/unusual", { cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((body: { alerts?: UnusualAlertRecord[] } | null) => {
+          if (body && Array.isArray(body.alerts)) {
+            setUnusualAlerts(body.alerts);
+          }
+        })
+        .catch(() => {});
+    };
+    window.addEventListener("mm:alerts-refresh", onRefresh);
+    return () => window.removeEventListener("mm:alerts-refresh", onRefresh);
+  }, [userId]);
+
   return {
     loading,
     error,
@@ -350,6 +375,7 @@ export function useWorkspaceData(
     plannedExpenses,
     loans,
     billsDues,
+    unusualAlerts,
     householdMembers,
     pendingTransactionCount,
     reload,
@@ -365,5 +391,6 @@ export function useWorkspaceData(
     setPlannedExpenses,
     setLoans,
     setBillsDues,
+    setUnusualAlerts,
   };
 }

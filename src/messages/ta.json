@@ -1036,5 +1036,30 @@
     "memberFilterPrefix": "உறுப்பினர்",
     "filterAll": "அனைவரும்",
     "filterMe": "நான்"
+  },
+  "alerts": {
+    "cardTitle": "வழக்கத்திற்கு மாறான செலவு எச்சரிக்கைகள்",
+    "viewEntriesLink": "தொடர்புடைய பதிவுகளைப் பார்",
+    "thisIsNormalButton": "இது இயல்பானது",
+    "settingsEnabledToggle": "வழக்கத்திற்கு மாறான செலவு எச்சரிக்கைகள்",
+    "settingsEnabledHint": "உயர் தினசரி மொத்தம், அதிக ஒற்றைச் செலவு அல்லது 3-மாத வகை உயர்வை விதிகள் மூலம் கண்டறியவும்.",
+    "settingsSensitivityLabel": "எச்சரிக்கை உணர்திறன்",
+    "sensitivity": {
+      "low": "குறைவு",
+      "medium": "நடுத்தரம்",
+      "high": "அதிகம்"
+    },
+    "settingsPushToggle": "வழக்கத்திற்கு மாறான செலவுக்கு புஷ் அறிவிப்பு",
+    "settingsPushHint": "அறிவிப்பு மணியுடன் சேர்த்து சாதன புஷ் அறிவிப்பையும் அனுப்பும்.",
+    "titles": {
+      "dailySpike": "வழக்கத்திற்கு மாறான தினசரி செலவு",
+      "singleExpense": "வழக்கத்தை விட அதிக செலவு",
+      "categorySpike": "{category} செலவு உயர்வு"
+    },
+    "reasons": {
+      "dailySpike": "இன்றைய மொத்தம் ({amount}) உங்கள் 60-நாள் தினசரி சராசரியை விட ({average}) {pct}% அதிகம்.",
+      "singleExpense": "{item} ({amount}) உங்கள் வழக்கமான {category} செலவை விட ({typical}) {pct}% அதிகம்.",
+      "categorySpike": "{category} உங்கள் 3-மாத சராசரியை விட {pct}% அதிகமாக உள்ளது ({current} vs {average})."
+    }
   }
 }
