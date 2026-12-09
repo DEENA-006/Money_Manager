@@ -28,7 +28,7 @@ export function AuthCard({
   initialErrorCode = null,
   resetPinFlow = false,
 }: AuthCardProps) {
-  const postLoginTarget = resetPinFlow ? "/settings?reset_pin=1#security" : "/";
+  const postLoginTarget = resetPinFlow ? "/security?reset_pin=1" : "/";
   const { t } = useI18n();
   const router = useRouter();
   const { isConfigured } = getSupabasePublicEnv();
@@ -58,7 +58,7 @@ export function AuthCard({
       throw new Error("auth.errors.supabaseMissing");
     }
     const redirectTo = resetPinFlow
-      ? `${getAppOrigin()}/auth/callback?next=${encodeURIComponent("/settings?reset_pin=1#security")}`
+      ? `${getAppOrigin()}/auth/callback?next=${encodeURIComponent("/security?reset_pin=1")}`
       : `${getAppOrigin()}/auth/callback`;
     const { error: otpError } = await supabase.auth.signInWithOtp({
       email: targetEmail,
@@ -201,7 +201,7 @@ export function AuthCard({
             <span className="flex min-w-0 items-center gap-2.5 text-sm font-semibold">
               <span
                 aria-hidden="true"
-                className="btn-gold-gradient flex size-8 shrink-0 items-center justify-center rounded-xl"
+                className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground"
               >
                 <Wallet className="size-4" />
               </span>

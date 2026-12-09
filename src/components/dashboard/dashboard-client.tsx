@@ -52,7 +52,7 @@ import { MonthlySpendCard } from "@/components/dashboard/monthly-spend-card";
 import { ProfitOverviewCard } from "@/components/dashboard/profit-overview-card";
 import { RecentTransactionsCard } from "@/components/dashboard/recent-transactions-card";
 import { FloatingAddButton } from "@/components/transactions/floating-add-button";
-import { QuickAddSheet } from "@/components/transactions/quick-add-sheet";
+import { LazyQuickAddSheet } from "@/components/transactions/lazy-overlays";
 
 export interface DashboardClientProps {
   userId: string;
@@ -813,7 +813,7 @@ export function DashboardClient({
 
       <FloatingAddButton onClick={() => setSheetOpen(true)} />
 
-      <QuickAddSheet
+      <LazyQuickAddSheet
         open={sheetOpen}
         onClose={() => setSheetOpen(false)}
         userId={userId}

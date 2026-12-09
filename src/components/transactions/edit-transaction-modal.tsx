@@ -87,6 +87,14 @@ export function EditTransactionModal({
     };
   }, [transaction.id]);
 
+  React.useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
   const handleUploadModalReceipt = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
@@ -180,10 +188,13 @@ export function EditTransactionModal({
       aria-modal="true"
       aria-labelledby="edit-tx-title"
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-3 sm:items-center"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
     >
       <form
         onSubmit={handleSubmit}
-        className="max-h-[90vh] w-full max-w-md space-y-3 overflow-y-auto rounded-3xl border border-border bg-card p-5 shadow-xl"
+        className="mm-overlay-enter max-h-[90vh] w-full max-w-md space-y-3 overflow-y-auto rounded-3xl border border-border bg-card p-5 shadow-xl"
       >
         <div className="flex items-center justify-between gap-2">
           <h2 id="edit-tx-title" className="text-base font-semibold">
@@ -193,7 +204,7 @@ export function EditTransactionModal({
             type="button"
             aria-label={t("common.cancel")}
             onClick={onClose}
-            className="flex size-11 cursor-pointer items-center justify-center rounded-xl border border-border hover:bg-muted"
+            className="hit-extend flex size-11 cursor-pointer items-center justify-center rounded-xl border border-border hover:bg-muted"
           >
             <X className="size-4" aria-hidden="true" />
           </button>
@@ -415,7 +426,7 @@ export function EditTransactionModal({
                     type="button"
                     aria-label={t("add.removeReceiptAria")}
                     onClick={() => void handleDeleteModalReceipt(r.id)}
-                    className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-expense"
+                    className="hit-extend flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-expense"
                   >
                     <Trash2 className="size-3.5" aria-hidden="true" />
                   </button>
@@ -435,7 +446,7 @@ export function EditTransactionModal({
           <button
             type="submit"
             disabled={saving}
-            className="btn-gold-gradient min-h-11 flex-1 cursor-pointer rounded-xl text-sm font-semibold disabled:opacity-60"
+            className="btn-brand-primary min-h-11 flex-1 cursor-pointer rounded-xl text-sm font-semibold disabled:opacity-60"
           >
             {saving ? t("common.saving") : t("today.saveChanges")}
           </button>

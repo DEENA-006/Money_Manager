@@ -198,7 +198,7 @@ export function PushPermissionCard({ timezone }: PushPermissionCardProps) {
             disabled={subscribing || !pushConfigured}
             onClick={() => void handleEnablePush()}
             data-testid="enable-notifications-button"
-            className="btn-gold-gradient inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-4 text-xs font-semibold disabled:opacity-60"
+            className="btn-brand-primary inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-4 text-xs font-semibold disabled:opacity-60"
           >
             {subscribing ? (
               <LoaderCircle

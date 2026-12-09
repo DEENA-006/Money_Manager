@@ -24,7 +24,11 @@ function isCacheableResponse(response) {
 }
 
 function isApiOrAuthPath(pathname) {
-  return pathname.startsWith("/api/") || pathname.startsWith("/auth/");
+  return (
+    pathname.startsWith("/api/") ||
+    pathname.startsWith("/auth/") ||
+    pathname.startsWith("/shared/")
+  );
 }
 
 function isStaticAssetRequest(url, request) {

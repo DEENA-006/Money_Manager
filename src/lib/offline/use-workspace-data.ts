@@ -10,6 +10,7 @@ import {
   type LocalSummaryCache,
   type LocalTransaction,
 } from "@/lib/offline/db";
+import { invalidateReportCache } from "@/lib/reports/reports";
 import { syncPaletteFromServer } from "@/lib/offline/palette-sync";
 import type { HouseholdMemberSummary } from "@/lib/household/context";
 import type { RecurringRuleRow } from "@/lib/recurring/processor";
@@ -61,16 +62,30 @@ export function useWorkspaceData(
   userId: string | null,
   initialSettings?: LocalSettings | null,
   initialSummaries?: LocalSummaryCache | null,
-  initialDecisions?: Phase4WorkspaceBundle | null
+  initialDecisions?: Phase4WorkspaceBundle | null,
+  initialWorkspace?: {
+    categories?: LocalCategory[];
+    shortcuts?: LocalShortcut[];
+    transactions?: LocalTransaction[];
+  }
 ): WorkspaceSnapshot {
-  const [loading, setLoading] = React.useState(true);
+  const hasInitialCore = Boolean(
+    initialWorkspace?.categories && initialWorkspace.categories.length > 0
+  );
+  const [loading, setLoading] = React.useState(!hasInitialCore);
   const [error, setError] = React.useState(false);
   const [settings, setSettings] = React.useState<LocalSettings | null>(
     initialSettings ?? null
   );
-  const [categories, setCategories] = React.useState<LocalCategory[]>([]);
-  const [shortcuts, setShortcuts] = React.useState<LocalShortcut[]>([]);
-  const [transactions, setTransactions] = React.useState<LocalTransaction[]>([]);
+  const [categories, setCategories] = React.useState<LocalCategory[]>(
+    initialWorkspace?.categories ?? []
+  );
+  const [shortcuts, setShortcuts] = React.useState<LocalShortcut[]>(
+    initialWorkspace?.shortcuts ?? []
+  );
+  const [transactions, setTransactions] = React.useState<LocalTransaction[]>(
+    initialWorkspace?.transactions ?? []
+  );
   const [dailyLogs, setDailyLogs] = React.useState<LocalDailyLog[]>([]);
   const [recurringRules, setRecurringRules] = React.useState<RecurringRuleRow[]>([]);
   const [summaries, setSummaries] = React.useState<LocalSummaryCache | null>(
@@ -151,13 +166,13 @@ export function useWorkspaceData(
       });
     }
     if (cats.length > 0) setCategories(cats);
-    setShortcuts(scs);
+    if (scs.length > 0 || cats.length > 0) setShortcuts(scs);
     txs.sort((a, b) =>
       b.tx_date === a.tx_date
         ? b.tx_at.localeCompare(a.tx_at)
         : b.tx_date.localeCompare(a.tx_date)
     );
-    setTransactions(txs);
+    if (txs.length > 0 || cats.length > 0) setTransactions(txs);
     setDailyLogs(dls);
     if (cachedSummary) {
       setSummaries(cachedSummary);
@@ -327,6 +342,7 @@ export function useWorkspaceData(
       }
       setRecurringRules(data.recurringRules);
       await loadFromDexie(userId);
+      invalidateReportCache(userId);
     } catch {
       if (!hasLocal) {
         setError(true);
@@ -337,10 +353,13 @@ export function useWorkspaceData(
   }, [userId, loadFromDexie]);
 
   React.useEffect(() => {
-    const timer = window.setTimeout(() => {
-      void reload();
-    }, 0);
-    return () => window.clearTimeout(timer);
+    let active = true;
+    queueMicrotask(() => {
+      if (active) void reload();
+    });
+    return () => {
+      active = false;
+    };
   }, [reload]);
 
   React.useEffect(() => {

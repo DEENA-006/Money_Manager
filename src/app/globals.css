@@ -70,6 +70,12 @@
 
   --card-shadow: 0 2px 10px rgba(20, 60, 35, 0.06);
   --radius: 1.125rem;
+
+  --motion-fast: 120ms;
+  --motion-base: 220ms;
+  --motion-slow: 360ms;
+  --motion-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --motion-ease-emphasized: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .dark,
@@ -384,30 +390,88 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* Palette-aware Primary Button & Card Surfaces */
-.btn-brand-primary,
-.btn-gold-gradient {
+/* Palette-aware CTA Buttons & Card Surfaces
+ * Von Restorff: .btn-gold-gradient is reserved strictly for the single primary gold CTA per screen.
+ * .btn-brand-primary is a subordinate theme CTA so secondary actions never compete with it.
+ */
+.btn-brand-primary {
   background-color: var(--primary);
   color: var(--primary-foreground);
   transition:
-    background-color 150ms ease,
-    filter 150ms ease;
+    transform var(--motion-fast) var(--motion-ease-standard),
+    opacity var(--motion-fast) ease,
+    background-color var(--motion-fast) ease;
 }
 
-.btn-brand-primary:hover:not(:disabled),
-.btn-gold-gradient:hover:not(:disabled) {
+.btn-brand-primary:hover:not(:disabled) {
   background-color: var(--primary-hover);
 }
 
-:root[data-palette="gold"] .btn-brand-primary,
-:root[data-palette="gold"] .btn-gold-gradient {
-  background-image: linear-gradient(135deg, #f2d675 0%, #d4af37 100%);
-  color: #1a1405;
+.btn-brand-primary:active:not(:disabled) {
+  transform: scale(0.98);
 }
 
-:root[data-palette="gold"] .btn-brand-primary:hover:not(:disabled),
-:root[data-palette="gold"] .btn-gold-gradient:hover:not(:disabled) {
-  filter: brightness(1.04);
+:root[data-palette="gold"] .btn-brand-primary {
+  background-color: var(--accent);
+  color: var(--accent-foreground);
+  border: 1px solid color-mix(in srgb, var(--primary) 35%, transparent);
+}
+
+:root[data-palette="gold"] .btn-brand-primary:hover:not(:disabled) {
+  background-color: color-mix(in srgb, var(--accent) 85%, var(--primary) 15%);
+}
+
+.btn-gold-gradient {
+  background-color: var(--gold);
+  background-image: linear-gradient(135deg, var(--gold-light) 0%, var(--gold) 100%);
+  color: var(--gold-button-text);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--gold) 26%, transparent);
+  transition:
+    transform var(--motion-fast) var(--motion-ease-standard),
+    opacity var(--motion-fast) ease;
+}
+
+.btn-gold-gradient:hover:not(:disabled) {
+  opacity: 0.94;
+}
+
+.btn-gold-gradient:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+/* Extended hit area for compact icon buttons (Fitts's law) */
+.hit-extend {
+  position: relative;
+}
+
+.hit-extend::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+}
+
+@keyframes mm-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes mm-overlay-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.mm-overlay-enter {
+  animation: mm-overlay-in var(--motion-base) var(--motion-ease-emphasized) both;
 }
 
 .card-soft-surface,
@@ -450,10 +514,40 @@ body {
   padding-top: env(safe-area-inset-top);
 }
 
+:root[data-motion="reduced"] .animate-coin-drop,
+:root[data-motion="reduced"] .mm-overlay-enter {
+  animation: mm-fade-in var(--motion-fast) ease both !important;
+}
+
+:root[data-motion="reduced"] .animate-pulse,
+:root[data-motion="reduced"] .animate-spin,
+:root[data-motion="reduced"] .motion-safe\:animate-pulse,
+:root[data-motion="reduced"] .motion-safe\:animate-spin {
+  animation: none !important;
+}
+
+:root[data-motion="reduced"] *,
+:root[data-motion="reduced"] *::before,
+:root[data-motion="reduced"] *::after {
+  scroll-behavior: auto !important;
+  transition-duration: var(--motion-fast) !important;
+}
+
+:root[data-motion="off"] *,
+:root[data-motion="off"] *::before,
+:root[data-motion="off"] *::after {
+  animation: none !important;
+  animation-duration: 0ms !important;
+  animation-iteration-count: 1 !important;
+  transition: none !important;
+  transition-duration: 0ms !important;
+  scroll-behavior: auto !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .animate-coin-drop {
-    animation: none !important;
-    transition: opacity 150ms ease !important;
+  .animate-coin-drop,
+  .mm-overlay-enter {
+    animation: mm-fade-in var(--motion-fast) ease both !important;
   }
 
   *,
@@ -463,5 +557,26 @@ body {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+@media print {
+  aside,
+  header,
+  nav,
+  button[data-testid="floating-add-btn"],
+  .print\:hidden {
+    display: none !important;
+  }
+
+  body,
+  .print-report-root {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  .card-soft-surface {
+    box-shadow: none !important;
+    break-inside: avoid;
   }
 }

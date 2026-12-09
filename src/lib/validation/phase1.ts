@@ -247,6 +247,26 @@ export const settingsPatchSchema = z.object({
   unusual_alert_sensitivity: z.enum(["low", "medium", "high"]).optional(),
   unusual_alerts_push_enabled: z.boolean().optional(),
   weekly_backup_enabled: z.boolean().optional(),
+  report_default_tab: z.enum(["day", "week", "month"]).optional(),
+  report_default_range: z
+    .enum(["this_month", "last_month", "last_7_days", "last_30_days", "last_6_months"])
+    .optional(),
+  report_visible_charts: z
+    .array(
+      z.enum([
+        "overview",
+        "category_breakdown",
+        "needs_wants",
+        "trend_6m",
+        "budget_pace",
+        "weekday_pattern",
+        "top_expenses",
+        "pivot_table",
+      ])
+    )
+    .max(8)
+    .optional(),
+  monthly_report_email_enabled: z.boolean().optional(),
   week_start_day: z.enum(["sunday", "monday", "saturday"]).optional(),
   theme: z.enum(["light", "dark", "system"]).optional(),
   palette: z.enum(["green", "gold"]).optional(),

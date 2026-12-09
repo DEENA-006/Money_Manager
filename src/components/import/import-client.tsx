@@ -764,7 +764,9 @@ export function ImportClient({
                 <button
                   type="button"
                   onClick={() => handleParseUpiText()}
-                  className="btn-gold-gradient min-h-11 cursor-pointer rounded-xl px-5 text-xs font-bold"
+                  className={`${
+                    upiRows.length > 0 ? "btn-brand-primary" : "btn-gold-gradient"
+                  } min-h-11 cursor-pointer rounded-xl px-5 text-xs font-bold`}
                 >
                   {t("import.parseRowsButton")}
                 </button>
@@ -953,7 +955,13 @@ export function ImportClient({
               </div>
 
               <div className="flex flex-wrap gap-2">
-                <label className="btn-gold-gradient inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-4 text-xs font-bold">
+                <label
+                  className={`${
+                    sheetReadyRows.length > 0
+                      ? "btn-brand-primary"
+                      : "btn-gold-gradient"
+                  } inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-4 text-xs font-bold`}
+                >
                   <Upload className="size-4" aria-hidden="true" />
                   <span>{t("import.chooseSpreadsheetButton")}</span>
                   <input

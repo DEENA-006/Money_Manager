@@ -36,7 +36,7 @@ export function QuickAddSheet({ open, onClose, ...rest }: QuickAddSheetProps) {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="card-gold-surface max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-background p-4 pb-6 shadow-2xl sm:rounded-3xl sm:p-5">
+      <div className="card-gold-surface mm-overlay-enter max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-background p-4 pb-6 shadow-2xl sm:rounded-3xl sm:p-5">
         <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-border sm:hidden" />
         <QuickAddForm mode="sheet" onClose={onClose} {...rest} />
       </div>

@@ -21,7 +21,7 @@ import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { AppShell } from "@/components/layout/app-shell";
 import { useI18n } from "@/components/providers/i18n-provider";
 import { FloatingAddButton } from "@/components/transactions/floating-add-button";
-import { QuickAddSheet } from "@/components/transactions/quick-add-sheet";
+import { LazyQuickAddSheet } from "@/components/transactions/lazy-overlays";
 import { useWorkspaceData } from "@/lib/offline/use-workspace-data";
 
 interface WorkspaceHomeProps {
@@ -236,7 +236,7 @@ export function WorkspaceHome({
       {userId && (
         <>
           <FloatingAddButton onClick={() => setSheetOpen(true)} />
-          <QuickAddSheet
+          <LazyQuickAddSheet
             open={sheetOpen}
             onClose={() => setSheetOpen(false)}
             userId={userId}

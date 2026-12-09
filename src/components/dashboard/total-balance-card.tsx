@@ -1,15 +1,7 @@
 "use client";
 
 import * as React from "react";
-import {
-  Area,
-  AreaChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+import dynamic from "next/dynamic";
 import type { AppLocale } from "@/config/app";
 import { formatCurrency, type NumberFormatMode } from "@/lib/format/currency";
 import type {
@@ -24,6 +16,22 @@ import {
   WidgetError,
   WidgetSkeleton,
 } from "@/components/dashboard/shared-card-chrome";
+
+const LazyTotalBalanceChart = dynamic(
+  () =>
+    import("@/components/charts/dashboard-recharts").then(
+      (mod) => mod.TotalBalanceChart
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <div
+        aria-hidden="true"
+        className="h-[156px] w-full rounded-2xl bg-muted/45 motion-safe:animate-pulse"
+      />
+    ),
+  }
+);
 
 interface TotalBalanceCardProps {
   loading: boolean;
@@ -59,7 +67,6 @@ export function TotalBalanceCard({
   comparisonLabelOverride,
 }: TotalBalanceCardProps) {
   const { t } = useI18n();
-  const gradientId = React.useId().replace(/:/g, "");
 
   return (
     <WidgetCard title={titleOverride ?? t("dashboard.totalBalanceTitle")}>
@@ -120,91 +127,12 @@ export function TotalBalanceCard({
               aria-label={t("dashboard.chartSummaryBalance")}
               className="h-[156px] w-full min-w-0"
             >
-              <ResponsiveContainer
-                width="100%"
-                height={156}
-                minWidth={0}
-                initialDimension={{ width: 320, height: 156 }}
-              >
-                <AreaChart
-                  data={series}
-                  margin={{ top: 8, right: 8, left: -16, bottom: 0 }}
-                >
-                  <defs>
-                    <linearGradient
-                      id={`bal-grad-${gradientId}`}
-                      x1="0"
-                      y1="0"
-                      x2="0"
-                      y2="1"
-                    >
-                      <stop offset="5%" stopColor="var(--chart-1)" stopOpacity={0.28} />
-                      <stop
-                        offset="95%"
-                        stopColor="var(--chart-1)"
-                        stopOpacity={0.02}
-                      />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid
-                    stroke="var(--border)"
-                    strokeDasharray="3 3"
-                    vertical={false}
-                  />
-                  <XAxis
-                    dataKey="label"
-                    tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    tick={{ fill: "var(--muted-foreground)", fontSize: 10 }}
-                    axisLine={false}
-                    tickLine={false}
-                    width={46}
-                    tickFormatter={(v: number) =>
-                      new Intl.NumberFormat(undefined, {
-                        notation: "compact",
-                        maximumFractionDigits: 1,
-                      }).format(v)
-                    }
-                  />
-                  <Tooltip
-                    content={({ active, payload }) => {
-                      if (!active || !payload?.length) return null;
-                      const point = payload[0]?.payload as
-                        MonthlyBalancePoint | undefined;
-                      if (!point) return null;
-                      return (
-                        <div className="rounded-xl border border-border bg-card px-3 py-1.5 text-xs shadow-md">
-                          <p className="font-semibold text-foreground">{point.label}</p>
-                          <p className="font-mono font-semibold text-primary tabular-nums">
-                            {formatCurrency(point.netDecimal, {
-                              currency,
-                              numberFormat,
-                              locale,
-                            })}
-                          </p>
-                        </div>
-                      );
-                    }}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="valueNumber"
-                    stroke="var(--chart-1)"
-                    strokeWidth={2.4}
-                    fill={`url(#bal-grad-${gradientId})`}
-                    dot={{ r: 2.5, fill: "var(--chart-1)", strokeWidth: 0 }}
-                    activeDot={{
-                      r: 5,
-                      fill: "var(--chart-1)",
-                      stroke: "var(--card)",
-                      strokeWidth: 2,
-                    }}
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
+              <LazyTotalBalanceChart
+                series={series}
+                currency={currency}
+                numberFormat={numberFormat}
+                locale={locale}
+              />
 
               <table className="sr-only">
                 <caption>{t("dashboard.chartSummaryBalance")}</caption>

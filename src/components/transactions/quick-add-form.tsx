@@ -200,6 +200,19 @@ export function QuickAddForm({
     return () => window.clearTimeout(timer);
   }, []);
 
+  React.useEffect(() => {
+    if (!showMoreCategories && !duplicatePrompt && !showShortcutModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setShowMoreCategories(false);
+        setDuplicatePrompt(null);
+        setShowShortcutModal(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [showMoreCategories, duplicatePrompt, showShortcutModal]);
+
   const handleTypeSelect = (nextType: "expense" | "income") => {
     setTypeOverride(nextType);
     setSelectedCategoryId(null);
@@ -543,6 +556,34 @@ export function QuickAddForm({
   const handleInstantSaveFrequent = async (entry: FrequentEntrySuggestion) => {
     setSaving(true);
     setErrorMsg(null);
+    const nowIso = new Date().toISOString();
+    const optimisticTx: LocalTransaction = {
+      id: `opt-${crypto.randomUUID()}`,
+      user_id: userId,
+      household_id: settings?.active_household_id ?? null,
+      category_id: entry.category_id,
+      goal_id: null,
+      type: entry.type,
+      amount: entry.amount,
+      currency,
+      item: entry.label,
+      note: null,
+      tx_date: txDate,
+      tx_at: nowIso,
+      need_want: entry.type === "expense" ? entry.need_want : null,
+      is_private: entry.is_private,
+      source: "manual",
+      client_tx_id: crypto.randomUUID(),
+      recurring_rule_id: null,
+      created_at: nowIso,
+      updated_at: nowIso,
+      deleted_at: null,
+    };
+    onTransactionSaved(optimisticTx);
+    triggerSuccessFeedback(
+      `${t("add.shortcutSavedToast")}: ${entry.label}`,
+      optimisticTx
+    );
     try {
       const result = await saveTransactionOfflineFirst({
         user_id: userId,
@@ -562,12 +603,16 @@ export function QuickAddForm({
       });
 
       if (result.ok) {
+        onTransactionRemoved(optimisticTx.id);
         onTransactionSaved(result.transaction);
+        setToast({
+          message: `${t("add.shortcutSavedToast")}: ${entry.label}`,
+          undoTx: result.transaction,
+        });
         await refreshSyncState();
-        triggerSuccessFeedback(
-          `${t("add.shortcutSavedToast")}: ${entry.label}`,
-          result.transaction
-        );
+      } else {
+        onTransactionRemoved(optimisticTx.id);
+        setErrorMsg(t("validation.invalidAmount"));
       }
     } finally {
       setSaving(false);
@@ -575,12 +620,12 @@ export function QuickAddForm({
   };
 
   const handleUndoToastTx = async (tx: LocalTransaction) => {
+    onTransactionRemoved(tx.id);
+    setToast({ message: t("today.deletedToast") });
     await updateOrDeleteTransactionOfflineFirst(userId, tx, {
       deleted_at: new Date().toISOString(),
     });
-    onTransactionRemoved(tx.id);
     await refreshSyncState();
-    setToast({ message: t("today.deletedToast") });
   };
 
   const handleCreateShortcut = async (e: React.FormEvent) => {
@@ -672,7 +717,7 @@ export function QuickAddForm({
               type="button"
               aria-label={t("add.closeSheet")}
               onClick={onClose}
-              className="flex size-11 cursor-pointer items-center justify-center rounded-xl border border-border bg-card text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="hit-extend flex size-11 cursor-pointer items-center justify-center rounded-xl border border-border bg-card text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <X className="size-4" aria-hidden="true" />
             </button>
@@ -680,27 +725,37 @@ export function QuickAddForm({
         </div>
       </div>
 
-      {/* Confirmation Toast with Coin-Drop Animation & Undo */}
+      {/* Confirmation Toast with Coin-Drop Animation & Undo (Interruptible) */}
       {toast && (
         <div
           key={coinDropPulse}
           role="status"
           aria-live="polite"
-          className="animate-coin-drop flex items-center justify-between gap-3 rounded-2xl border border-primary/40 bg-accent px-3.5 py-2.5 text-xs font-medium text-accent-foreground"
+          className="animate-coin-drop flex items-center justify-between gap-2 rounded-2xl border border-primary/40 bg-accent px-3.5 py-2.5 text-xs font-medium text-accent-foreground"
         >
-          <span className="flex items-center gap-2">
+          <span className="flex min-w-0 flex-1 items-center gap-2">
             <Coins className="size-4 shrink-0 text-primary" aria-hidden="true" />
             <span>{toast.message}</span>
           </span>
-          {toast.undoTx && (
+          <div className="flex shrink-0 items-center gap-1.5">
+            {toast.undoTx && (
+              <button
+                type="button"
+                onClick={() => void handleUndoToastTx(toast.undoTx!)}
+                className="min-h-11 cursor-pointer rounded-xl border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {t("common.undo")}
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => void handleUndoToastTx(toast.undoTx!)}
-              className="min-h-11 cursor-pointer rounded-xl border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              aria-label={t("common.dismiss")}
+              onClick={() => setToast(null)}
+              className="hit-extend flex size-8 cursor-pointer items-center justify-center rounded-lg text-muted-foreground hover:bg-card hover:text-foreground"
             >
-              {t("common.undo")}
+              <X className="size-3.5" aria-hidden="true" />
             </button>
-          )}
+          </div>
         </div>
       )}
 
@@ -731,7 +786,7 @@ export function QuickAddForm({
                   setSmartText("");
                   setEntrySource("manual");
                 }}
-                className="flex size-10 cursor-pointer items-center justify-center rounded-xl text-muted-foreground hover:bg-muted"
+                className="hit-extend flex size-10 cursor-pointer items-center justify-center rounded-xl text-muted-foreground hover:bg-muted"
               >
                 <X className="size-4" aria-hidden="true" />
               </button>
@@ -745,7 +800,7 @@ export function QuickAddForm({
                 aria-pressed={isListening}
                 onClick={handleToggleVoice}
                 className={cn(
-                  "flex size-10 cursor-pointer items-center justify-center rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  "hit-extend flex size-10 cursor-pointer items-center justify-center rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   isListening
                     ? "bg-expense-muted text-expense motion-safe:animate-pulse"
                     : "text-primary hover:bg-muted"
@@ -843,7 +898,7 @@ export function QuickAddForm({
             key={val}
             type="button"
             onClick={() => handleQuickAddChip(val)}
-            className="min-h-11 shrink-0 cursor-pointer rounded-xl border border-border bg-card px-3 font-mono text-xs font-semibold text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="min-h-12 shrink-0 cursor-pointer rounded-xl border border-border bg-card px-3 font-mono text-xs font-semibold text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             +{val}
           </button>
@@ -854,7 +909,7 @@ export function QuickAddForm({
             setAmountStr("");
             amountInputRef.current?.focus({ preventScroll: true });
           }}
-          className="ml-auto min-h-11 shrink-0 cursor-pointer rounded-xl border border-border bg-muted/60 px-3 text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="ml-auto min-h-12 shrink-0 cursor-pointer rounded-xl border border-border bg-muted/60 px-3 text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           {t("add.clear")}
         </button>
@@ -871,7 +926,7 @@ export function QuickAddForm({
           aria-pressed={type === "expense"}
           onClick={() => handleTypeSelect("expense")}
           className={cn(
-            "flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            "flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-xl text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
             type === "expense"
               ? "bg-expense-muted text-expense ring-1 ring-expense/40"
               : "text-muted-foreground hover:text-foreground"
@@ -886,7 +941,7 @@ export function QuickAddForm({
           aria-pressed={type === "income"}
           onClick={() => handleTypeSelect("income")}
           className={cn(
-            "flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            "flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-xl text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
             type === "income"
               ? "bg-income-muted text-income ring-1 ring-income/40"
               : "text-muted-foreground hover:text-foreground"
@@ -930,7 +985,7 @@ export function QuickAddForm({
                   )}
                 >
                   {selected && (
-                    <span className="btn-gold-gradient absolute right-1.5 top-1.5 flex size-4 items-center justify-center rounded-full">
+                    <span className="absolute right-1.5 top-1.5 flex size-4 items-center justify-center rounded-full bg-primary text-primary-foreground">
                       <Check className="size-2.5" aria-hidden="true" />
                     </span>
                   )}
@@ -1040,7 +1095,7 @@ export function QuickAddForm({
                     }
                   }}
                   onClick={() => handleFillFromFrequent(entry)}
-                  className="inline-flex min-h-11 cursor-pointer items-center gap-2 px-3 text-xs font-medium hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="inline-flex min-h-12 cursor-pointer items-center gap-2 px-3 text-xs font-medium hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   {entry.type === "income" ? (
                     <ArrowUpRight className="size-3.5 text-income" aria-hidden="true" />
@@ -1066,7 +1121,7 @@ export function QuickAddForm({
                   aria-label={`${t("add.instantSave")} ${entry.label}`}
                   title={t("add.instantSave")}
                   onClick={() => void handleInstantSaveFrequent(entry)}
-                  className="flex size-11 cursor-pointer items-center justify-center border-l border-border text-primary hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="hit-extend flex min-h-12 min-w-11 cursor-pointer items-center justify-center border-l border-border text-primary hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <Zap className="size-3.5" aria-hidden="true" />
                 </button>
@@ -1076,7 +1131,7 @@ export function QuickAddForm({
                     type="button"
                     aria-label={`${t("add.deleteShortcut")} ${entry.label}`}
                     onClick={() => void handleDeleteShortcut(entry.shortcutId!)}
-                    className="flex size-11 cursor-pointer items-center justify-center border-l border-border text-muted-foreground hover:bg-expense-muted hover:text-expense focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="hit-extend flex min-h-12 min-w-11 cursor-pointer items-center justify-center border-l border-border text-muted-foreground hover:bg-expense-muted hover:text-expense focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <Trash2 className="size-3.5" aria-hidden="true" />
                   </button>
@@ -1098,7 +1153,7 @@ export function QuickAddForm({
               setShowDateInput(false);
             }}
             className={cn(
-              "inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl border px-3 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              "inline-flex min-h-12 cursor-pointer items-center gap-1.5 rounded-xl border px-3 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               txDate === todayDate
                 ? "border-primary bg-accent text-accent-foreground"
                 : "border-border bg-card text-muted-foreground hover:text-foreground"
@@ -1116,7 +1171,7 @@ export function QuickAddForm({
               setShowDateInput(false);
             }}
             className={cn(
-              "inline-flex min-h-11 cursor-pointer items-center rounded-xl border px-3 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              "inline-flex min-h-12 cursor-pointer items-center rounded-xl border px-3 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               txDate === yesterdayDate
                 ? "border-primary bg-accent text-accent-foreground"
                 : "border-border bg-card text-muted-foreground hover:text-foreground"
@@ -1133,7 +1188,7 @@ export function QuickAddForm({
               window.setTimeout(() => dateInputRef.current?.focus(), 30);
             }}
             className={cn(
-              "inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl border px-3 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              "inline-flex min-h-12 cursor-pointer items-center gap-1.5 rounded-xl border px-3 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
               txDate !== todayDate && txDate !== yesterdayDate
                 ? "border-primary bg-accent font-mono text-accent-foreground"
                 : "border-border bg-card text-muted-foreground hover:text-foreground"
@@ -1317,7 +1372,7 @@ export function QuickAddForm({
                         type="button"
                         aria-label={t("add.removeReceiptAria")}
                         onClick={() => handleRemovePendingReceipt(r.id)}
-                        className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground hover:bg-muted"
+                        className="hit-extend flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-muted-foreground hover:bg-muted"
                       >
                         <X className="size-3.5" aria-hidden="true" />
                       </button>
@@ -1337,8 +1392,11 @@ export function QuickAddForm({
           aria-modal="true"
           aria-labelledby="more-cats-title"
           className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-3 sm:items-center"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowMoreCategories(false);
+          }}
         >
-          <div className="card-gold-surface max-h-[80dvh] w-full max-w-md space-y-3 overflow-y-auto rounded-3xl bg-card p-5">
+          <div className="card-gold-surface mm-overlay-enter max-h-[80dvh] w-full max-w-md space-y-3 overflow-y-auto rounded-3xl bg-card p-5">
             <div className="flex items-center justify-between gap-2">
               <h2 id="more-cats-title" className="font-display text-base font-bold">
                 {t("add.allCategoriesTitle")}
@@ -1347,7 +1405,7 @@ export function QuickAddForm({
                 type="button"
                 aria-label={t("common.cancel")}
                 onClick={() => setShowMoreCategories(false)}
-                className="flex size-11 cursor-pointer items-center justify-center rounded-xl border border-border hover:bg-muted"
+                className="hit-extend flex size-11 cursor-pointer items-center justify-center rounded-xl border border-border hover:bg-muted"
               >
                 <X className="size-4" aria-hidden="true" />
               </button>
@@ -1390,8 +1448,11 @@ export function QuickAddForm({
           aria-modal="true"
           aria-labelledby="dup-sheet-title"
           className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-3 sm:items-center"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setDuplicatePrompt(null);
+          }}
         >
-          <div className="card-gold-surface w-full max-w-md space-y-4 rounded-3xl bg-card p-5 shadow-2xl">
+          <div className="card-gold-surface mm-overlay-enter w-full max-w-md space-y-4 rounded-3xl bg-card p-5 shadow-2xl">
             <div className="flex items-start gap-3">
               <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-warning-muted text-warning">
                 <AlertTriangle className="size-5" aria-hidden="true" />
@@ -1418,7 +1479,7 @@ export function QuickAddForm({
                 type="button"
                 disabled={saving}
                 onClick={() => void submitTransaction(true)}
-                className="btn-gold-gradient min-h-11 flex-1 cursor-pointer rounded-xl text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="btn-brand-primary min-h-11 flex-1 cursor-pointer rounded-xl text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {t("add.addAnyway")}
               </button>
@@ -1441,10 +1502,13 @@ export function QuickAddForm({
           aria-modal="true"
           aria-labelledby="new-shortcut-title"
           className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-3 sm:items-center"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowShortcutModal(false);
+          }}
         >
           <form
             onSubmit={handleCreateShortcut}
-            className="card-gold-surface w-full max-w-md space-y-3 rounded-3xl bg-card p-5 shadow-2xl"
+            className="card-gold-surface mm-overlay-enter w-full max-w-md space-y-3 rounded-3xl bg-card p-5 shadow-2xl"
           >
             <div className="flex items-center justify-between gap-2">
               <h2 id="new-shortcut-title" className="font-display text-base font-bold">
@@ -1454,7 +1518,7 @@ export function QuickAddForm({
                 type="button"
                 aria-label={t("common.cancel")}
                 onClick={() => setShowShortcutModal(false)}
-                className="flex size-11 cursor-pointer items-center justify-center rounded-xl border border-border hover:bg-muted"
+                className="hit-extend flex size-11 cursor-pointer items-center justify-center rounded-xl border border-border hover:bg-muted"
               >
                 <X className="size-4" aria-hidden="true" />
               </button>
@@ -1521,7 +1585,7 @@ export function QuickAddForm({
             <div className="flex gap-2">
               <button
                 type="submit"
-                className="btn-gold-gradient min-h-11 flex-1 cursor-pointer rounded-xl text-xs font-bold"
+                className="btn-brand-primary min-h-11 flex-1 cursor-pointer rounded-xl text-xs font-bold"
               >
                 {t("common.save")}
               </button>

@@ -97,6 +97,11 @@ export interface LocalSettings {
   unusual_alerts_enabled?: boolean;
   unusual_alert_sensitivity?: "low" | "medium" | "high";
   unusual_alerts_push_enabled?: boolean;
+  report_default_tab?: "day" | "week" | "month";
+  report_default_range?:
+    "this_month" | "last_month" | "last_7_days" | "last_30_days" | "last_6_months";
+  report_visible_charts?: string[];
+  monthly_report_email_enabled?: boolean;
   app_lock_enabled?: boolean;
   app_lock_pin_set?: boolean;
   app_lock_timeout_seconds?: 0 | 60 | 300 | 900 | 1800;

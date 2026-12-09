@@ -134,12 +134,18 @@ export async function getAuthenticatedAppContext(options?: {
         unusual_alert_sensitivity: (row.unusual_alert_sensitivity ?? "medium") as
           "low" | "medium" | "high",
         unusual_alerts_push_enabled: row.unusual_alerts_push_enabled ?? true,
-        unusual_alerts_enabled: row.unusual_alerts_enabled ?? true,
-        unusual_alert_sensitivity: (row.unusual_alert_sensitivity ?? "medium") as
-          | "low"
-          | "medium"
-          | "high",
-        unusual_alerts_push_enabled: row.unusual_alerts_push_enabled ?? true,
+        report_default_tab: (row.report_default_tab ?? "month") as
+          "day" | "week" | "month",
+        report_default_range: (row.report_default_range ?? "this_month") as
+          | "this_month"
+          | "last_month"
+          | "last_7_days"
+          | "last_30_days"
+          | "last_6_months",
+        report_visible_charts: Array.isArray(row.report_visible_charts)
+          ? row.report_visible_charts.map(String)
+          : undefined,
+        monthly_report_email_enabled: Boolean(row.monthly_report_email_enabled),
         app_lock_enabled: Boolean(row.app_lock_enabled),
         app_lock_pin_set: Boolean(row.app_lock_pin_hash),
         app_lock_timeout_seconds: (row.app_lock_timeout_seconds ?? 300) as

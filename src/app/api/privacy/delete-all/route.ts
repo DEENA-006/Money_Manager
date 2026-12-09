@@ -71,6 +71,9 @@ export async function POST(request: Request) {
     supabase.from("bills_dues").delete().eq("user_id", user.id),
     supabase.from("unusual_alerts").delete().eq("user_id", user.id),
     supabase.from("unusual_alert_feedback").delete().eq("user_id", user.id),
+    supabase.from("saved_report_views").delete().eq("user_id", user.id),
+    supabase.from("report_share_links").delete().eq("user_id", user.id),
+    supabase.from("monthly_report_dispatch_log").delete().eq("user_id", user.id),
   ]);
 
   await supabase.from("loans").delete().eq("user_id", user.id);
@@ -99,6 +102,9 @@ export async function POST(request: Request) {
       unusual_alerts_enabled: true,
       unusual_alert_sensitivity: "medium",
       unusual_alerts_push_enabled: true,
+      report_default_tab: "month",
+      report_default_range: "this_month",
+      monthly_report_email_enabled: false,
       active_household_id: null,
       updated_at: new Date().toISOString(),
     })

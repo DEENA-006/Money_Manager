@@ -78,7 +78,7 @@ export async function POST(request: Request) {
     summary: invitedEmail,
   });
 
-  const inviteLink = `${getAppOrigin()}/settings?invite=${invitation.id}#household`;
+  const inviteLink = `${getAppOrigin()}/household?invite=${invitation.id}`;
   const bundle = await fetchUserHouseholdBundle(supabase, user.id, user.email ?? null);
 
   return NextResponse.json({ invitation, inviteLink, bundle }, { status: 201 });

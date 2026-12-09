@@ -45,7 +45,7 @@ export default function PrivacyPage() {
           </div>
           <div className="flex flex-wrap gap-2">
             <Link
-              href="/settings#security"
+              href="/security"
               className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-border bg-card px-4 text-sm font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <Lock className="size-4 text-primary" aria-hidden="true" />

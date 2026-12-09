@@ -6,6 +6,7 @@ import {
 } from "@/lib/offline/db";
 import { parseDecimalMoneyToMinor } from "@/lib/money/amount";
 import { localDateTimeToUtcIso } from "@/lib/datetime/timezone";
+import { invalidateReportCache } from "@/lib/reports/reports";
 
 export type SyncStatus = "synced" | "pending" | "error";
 
@@ -171,6 +172,7 @@ export async function saveTransactionOfflineFirst(
         if (typeof window !== "undefined") {
           window.dispatchEvent(new Event("mm:notifications-refresh"));
           window.dispatchEvent(new Event("mm:alerts-refresh"));
+          invalidateReportCache(input.user_id);
         }
         return { ok: true, transaction: body.transaction, queuedOffline: false };
       }
@@ -214,6 +216,7 @@ export async function saveTransactionOfflineFirst(
     });
   });
 
+  invalidateReportCache(input.user_id);
   return { ok: true, transaction: localTx, queuedOffline: true };
 }
 
@@ -270,6 +273,7 @@ export async function updateOrDeleteTransactionOfflineFirst(
         if (typeof window !== "undefined") {
           window.dispatchEvent(new Event("mm:notifications-refresh"));
           window.dispatchEvent(new Event("mm:alerts-refresh"));
+          invalidateReportCache(userId);
         }
         return { transaction: body.transaction, queuedOffline: false };
       }
@@ -309,6 +313,7 @@ export async function updateOrDeleteTransactionOfflineFirst(
     });
   });
 
+  invalidateReportCache(userId);
   return { transaction: updated, queuedOffline: true };
 }
 
@@ -453,6 +458,7 @@ export async function flushOutboxForUser(userId: string): Promise<{
     ) {
       window.dispatchEvent(new Event("mm:notifications-refresh"));
       window.dispatchEvent(new Event("mm:alerts-refresh"));
+      invalidateReportCache(userId);
     }
     return {
       status: remaining === 0 ? "synced" : "pending",

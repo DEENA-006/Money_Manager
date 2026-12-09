@@ -135,6 +135,13 @@ describe("Two-user PostgreSQL Row Level Security verification (Phase 1 Core Logg
       path.resolve(process.cwd(), "supabase/migrations/0010_phase7_unusual_alerts.sql"),
       "utf8"
     );
+    const sql11 = fs.readFileSync(
+      path.resolve(
+        process.cwd(),
+        "supabase/migrations/0011_phase8_reports_calendar.sql"
+      ),
+      "utf8"
+    );
     await db.exec(sql1);
     await db.exec(sql3);
     await db.exec(sql4);
@@ -144,6 +151,7 @@ describe("Two-user PostgreSQL Row Level Security verification (Phase 1 Core Logg
     await db.exec(sql8);
     await db.exec(sql9);
     await db.exec(sql10);
+    await db.exec(sql11);
 
     await db.query(
       "INSERT INTO auth.users (id, email) VALUES ($1, $2), ($3, $4), ($5, $6)",
@@ -1304,6 +1312,136 @@ describe("Two-user PostgreSQL Row Level Security verification (Phase 1 Core Logg
           [aAlertId]
         );
         expect(del).toHaveLength(0);
+      });
+    }
+  });
+
+  it("enforces Phase 8 RLS across report_summary, calendar_month_summary, saved_report_views, report_share_links and monthly_report_dispatch_log", async () => {
+    await expect(
+      asUser(USER_A, (run) =>
+        run(
+          "UPDATE public.settings SET report_default_tab = 'year' WHERE user_id = $1",
+          [USER_A.id]
+        )
+      )
+    ).rejects.toThrow();
+
+    const { viewId, shareId, hhId } = await asUser(USER_A, async (run) => {
+      const { rows: hhRows } = await run(
+        "SELECT id FROM public.households WHERE user_id = $1 LIMIT 1",
+        [USER_A.id]
+      );
+      const householdId = hhRows[0]?.id ? String(hhRows[0].id) : null;
+
+      await run(
+        `INSERT INTO public.transactions (user_id, household_id, type, amount, currency, item, tx_date, tx_at, need_want, is_private)
+         VALUES
+           ($1, $2, 'expense', 600.00, 'INR', 'A shared groceries', '2026-12-08', '2026-12-08T10:00:00Z', 'need', false),
+           ($1, $2, 'expense', 9999.00, 'INR', 'A secret expense', '2026-12-08', '2026-12-08T11:00:00Z', 'want', true)`,
+        [USER_A.id, householdId]
+      );
+
+      const { rows: vRows } = await run(
+        `INSERT INTO public.saved_report_views (user_id, name, tab, filters)
+         VALUES ($1, 'Food December', 'month', '{"dateFrom":"2026-12-01","dateTo":"2026-12-31"}'::jsonb)
+         RETURNING id`,
+        [USER_A.id]
+      );
+
+      const { rows: sRows } = await run(
+        `INSERT INTO public.report_share_links (user_id, token_hash, title, snapshot, expires_at)
+         VALUES ($1, 'hash_token_a_1', 'December Share', '{"totals":{"totalOut":"600.00"}}'::jsonb, now() + interval '24 hours')
+         RETURNING id`,
+        [USER_A.id]
+      );
+
+      await run(
+        `INSERT INTO public.monthly_report_dispatch_log (user_id, report_month, recipient_email, locale)
+         VALUES ($1, '2026-11', 'usera@example.test', 'en')`,
+        [USER_A.id]
+      );
+
+      return {
+        viewId: String(vRows[0]!.id),
+        shareId: String(sRows[0]!.id),
+        hhId: householdId,
+      };
+    });
+
+    // Unique constraint prevents duplicate dispatch records for the same month
+    await expect(
+      asUser(USER_A, (run) =>
+        run(
+          `INSERT INTO public.monthly_report_dispatch_log (user_id, report_month, recipient_email, locale)
+           VALUES ($1, '2026-11', 'usera@example.test', 'en')`,
+          [USER_A.id]
+        )
+      )
+    ).rejects.toThrow();
+
+    // User A sees own private + shared transactions in report_summary & calendar_month_summary
+    await asUser(USER_A, async (run) => {
+      const { rows: repRows } = await run(
+        "SELECT public.report_summary('2026-12-08'::date, '2026-12-08'::date, 'day', NULL, NULL, NULL, NULL) AS res"
+      );
+      const summary = repRows[0]!.res as { totals: { total_out: string } };
+      expect(Number(summary.totals.total_out)).toBeGreaterThanOrEqual(10599);
+
+      const { rows: calRows } = await run(
+        "SELECT public.calendar_month_summary(2026, 12, NULL) AS days"
+      );
+      const days = calRows[0]!.days as Array<{ date: string; total_out: string }>;
+      const dec8 = days.find((d) => d.date === "2026-12-08");
+      expect(dec8).toBeDefined();
+      expect(Number(dec8!.total_out)).toBeGreaterThanOrEqual(10599);
+    });
+
+    // Co-household member USER_B NEVER sees USER_A's private expense (9999) in report_summary or calendar_month_summary
+    if (hhId) {
+      await asUser(USER_B, async (run) => {
+        const { rows: repRows } = await run(
+          "SELECT public.report_summary('2026-12-08'::date, '2026-12-08'::date, 'day', NULL, NULL, NULL, NULL) AS res"
+        );
+        const summary = repRows[0]!.res as {
+          top_expenses: Array<{ amount: string; item: string | null }>;
+          totals: { total_out: string };
+        };
+        expect(summary.top_expenses.some((e) => e.item === "A secret expense")).toBe(
+          false
+        );
+        expect(Number(summary.totals.total_out)).toBeLessThan(9999);
+      });
+    }
+
+    // Outsider USER_C & co-member USER_B cannot access USER_A's saved views, share links, or dispatch logs
+    for (const other of [USER_B, USER_C]) {
+      await asUser(other, async (run) => {
+        const { rows: viewsSeen } = await run(
+          "SELECT id FROM public.saved_report_views"
+        );
+        expect(viewsSeen).toHaveLength(0);
+
+        const { rows: sharesSeen } = await run(
+          "SELECT id FROM public.report_share_links"
+        );
+        expect(sharesSeen).toHaveLength(0);
+
+        const { rows: logsSeen } = await run(
+          "SELECT id FROM public.monthly_report_dispatch_log"
+        );
+        expect(logsSeen).toHaveLength(0);
+
+        const { rows: updView } = await run(
+          "UPDATE public.saved_report_views SET name = 'Hacked' WHERE id = $1 RETURNING id",
+          [viewId]
+        );
+        expect(updView).toHaveLength(0);
+
+        const { rows: delShare } = await run(
+          "DELETE FROM public.report_share_links WHERE id = $1 RETURNING id",
+          [shareId]
+        );
+        expect(delShare).toHaveLength(0);
       });
     }
   });

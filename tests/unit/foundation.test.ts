@@ -215,6 +215,9 @@ describe("i18n translation files", () => {
     for (const ts of ["normal", "large"]) {
       referencedKeys.add(`common.textSizes.${ts}`);
     }
+    for (const ao of ["full", "reduced", "off"]) {
+      referencedKeys.add(`settings.animationOptions.${ao}`);
+    }
     for (const wd of ["monday", "sunday", "saturday"]) {
       referencedKeys.add(`settings.weekDays.${wd}`);
     }
@@ -244,6 +247,30 @@ describe("i18n translation files", () => {
     }
     for (const sev of ["low", "medium", "high"]) {
       referencedKeys.add(`alerts.sensitivity.${sev}`);
+    }
+    for (const preset of [
+      "this_month",
+      "last_month",
+      "last_7_days",
+      "last_30_days",
+      "last_6_months",
+    ]) {
+      referencedKeys.add(`reports.presets.${preset}`);
+    }
+    for (const cmp of ["previousWeekday", "previousWeek", "previousMonth"]) {
+      referencedKeys.add(`reports.comparison.${cmp}`);
+    }
+    for (const ch of [
+      "overview",
+      "category_breakdown",
+      "needs_wants",
+      "trend_6m",
+      "budget_pace",
+      "weekday_pattern",
+      "top_expenses",
+      "pivot_table",
+    ]) {
+      referencedKeys.add(`reports.chartToggleLabels.${ch}`);
     }
     for (const pack of DEFAULT_CATEGORY_PACK) {
       referencedKeys.add(`categories.${pack.systemKey}`);

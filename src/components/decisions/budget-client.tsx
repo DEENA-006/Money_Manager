@@ -449,7 +449,7 @@ export function BudgetClient({
                 <button
                   type="submit"
                   disabled={savingBudget}
-                  className="btn-brand-primary inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl px-4 text-xs font-semibold disabled:opacity-60"
+                  className="btn-gold-gradient inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl px-4 text-xs font-semibold disabled:opacity-60"
                 >
                   <Plus className="size-4" aria-hidden="true" />
                   <span>{t("decisions.saveBudgetButton")}</span>
@@ -479,11 +479,18 @@ export function BudgetClient({
                       item.remainingMinor < BigInt(0)
                         ? -item.remainingMinor
                         : BigInt(0);
+                    const isOver = item.severity === "over" || item.reached100;
                     return (
                       <li
                         key={item.id}
                         data-testid={`budget-row-${item.isOverall ? "overall" : item.categoryId}`}
-                        className="rounded-2xl border border-border bg-background/60 p-3.5"
+                        data-over-budget={isOver ? "true" : "false"}
+                        className={cn(
+                          "rounded-2xl border p-3.5",
+                          isOver
+                            ? "border-destructive/60 bg-expense-muted/45 ring-1 ring-destructive/30"
+                            : "border-border bg-background/60"
+                        )}
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <div className="min-w-0 flex-1">
@@ -496,13 +503,16 @@ export function BudgetClient({
                                   {t("decisions.sharedHouseholdBadge")}
                                 </span>
                               )}
-                              {item.reached100 && (
-                                <span className="inline-flex items-center gap-1 rounded-full bg-expense-muted px-2 py-0.5 text-[10px] font-semibold text-budget-over">
+                              {isOver && (
+                                <span
+                                  data-testid="over-budget-highlight-badge"
+                                  className="inline-flex items-center gap-1 rounded-full bg-destructive px-2 py-0.5 text-[10px] font-bold text-destructive-foreground"
+                                >
                                   <AlertTriangle
                                     className="size-3"
                                     aria-hidden="true"
                                   />
-                                  {t("decisions.over100Badge")}
+                                  {t("decisions.overBudgetBadge")}
                                 </span>
                               )}
                               {!item.reached100 && item.reached80 && (

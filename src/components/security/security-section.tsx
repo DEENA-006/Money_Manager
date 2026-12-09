@@ -23,9 +23,11 @@ import {
   type WorkspaceBackupPayload,
 } from "@/lib/backup/backup";
 import { getLocalDb, type LocalSettings } from "@/lib/offline/db";
-import { base64UrlToUint8Array, uint8ArrayToBase64Url } from "@/lib/security/webauthn";
+import { base64UrlToUint8Array, uint8ArrayToBase64Url } from "@/lib/security/base64url";
 import { useWorkspaceData } from "@/lib/offline/use-workspace-data";
 import { useI18n } from "@/components/providers/i18n-provider";
+import { WidgetError } from "@/components/dashboard/shared-card-chrome";
+import { cn } from "@/lib/utils";
 
 interface SecurityCredentialRow {
   id: string;
@@ -46,11 +48,13 @@ export function SecuritySection({
   userEmail,
   workspace,
   canResetPinViaReauth = false,
+  variant = "section",
 }: {
   userId: string;
   userEmail: string | null;
   workspace: ReturnType<typeof useWorkspaceData>;
   canResetPinViaReauth?: boolean;
+  variant?: "section" | "page";
 }) {
   const { t } = useI18n();
   const settings = workspace.settings;
@@ -92,6 +96,8 @@ export function SecuritySection({
   const [deleteConfirmText, setDeleteConfirmText] = React.useState("");
   const [deleteErr, setDeleteErr] = React.useState<string | null>(null);
   const [deleteDone, setDeleteDone] = React.useState(false);
+  const [statusError, setStatusError] = React.useState(false);
+  const [reloadNonce, setReloadNonce] = React.useState(0);
 
   const webAuthnSupported = React.useSyncExternalStore(
     React.useCallback(() => () => {}, []),
@@ -106,14 +112,17 @@ export function SecuritySection({
     let active = true;
     Promise.all([
       fetch("/api/security/status", { cache: "no-store" })
-        .then((r) => (r.ok ? r.json() : null))
+        .then((r) => (r.ok ? r.json() : Promise.reject(new Error("status"))))
         .catch(() => null),
       fetch("/api/backup/cloud", { cache: "no-store" })
         .then((r) => (r.ok ? r.json() : null))
         .catch(() => null),
     ]).then(([sec, cloud]) => {
       if (!active) return;
-      if (sec) {
+      if (!sec) {
+        setStatusError(true);
+      } else {
+        setStatusError(false);
         setAppLockEnabled(Boolean(sec.appLockEnabled));
         setPinSet(Boolean(sec.pinSet));
         setBiometricEnabled(Boolean(sec.biometricEnabled));
@@ -135,7 +144,7 @@ export function SecuritySection({
     return () => {
       active = false;
     };
-  }, []);
+  }, [reloadNonce]);
 
   const notifyLockGate = (patch: {
     appLockEnabled?: boolean;
@@ -504,26 +513,56 @@ export function SecuritySection({
     }
   };
 
+  const isPage = variant === "page";
+  const WrapperTag = isPage ? "div" : "section";
+
   return (
-    <section
+    <WrapperTag
       id="security"
-      aria-labelledby="security-section-heading"
-      className="card-gold-surface space-y-5 rounded-3xl bg-card p-4 sm:p-5"
+      aria-labelledby={isPage ? undefined : "security-section-heading"}
+      className={cn(
+        isPage
+          ? "grid w-full min-w-0 grid-cols-1 gap-5 lg:grid-cols-12"
+          : "card-gold-surface space-y-5 rounded-3xl bg-card p-4 sm:p-5"
+      )}
     >
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <h2 id="security-section-heading" className="text-base font-semibold">
-            {t("security.title")}
-          </h2>
-          <p className="text-xs text-muted-foreground">{t("security.subtitle")}</p>
+      {!isPage && (
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h2 id="security-section-heading" className="text-base font-semibold">
+              {t("security.title")}
+            </h2>
+            <p className="text-xs text-muted-foreground">{t("security.subtitle")}</p>
+          </div>
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-accent text-accent-foreground">
+            <Lock className="size-4" aria-hidden="true" />
+          </span>
         </div>
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-accent text-accent-foreground">
-          <Lock className="size-4" aria-hidden="true" />
-        </span>
-      </div>
+      )}
+
+      {statusError && (
+        <div className={cn(isPage && "lg:col-span-12")}>
+          <WidgetError
+            message={t("security.loadError")}
+            retryLabel={t("common.retry")}
+            onRetry={() => {
+              setStatusError(false);
+              setReloadNonce((n) => n + 1);
+            }}
+          />
+        </div>
+      )}
 
       {/* 1. APP LOCK */}
-      <div className="space-y-3 rounded-2xl border border-border bg-background/60 p-4">
+      <section
+        aria-label={t("security.appLockTitle")}
+        className={cn(
+          "space-y-3",
+          isPage
+            ? "card-soft-surface w-full min-w-0 rounded-[18px] bg-card p-5 sm:p-6 lg:col-span-6"
+            : "rounded-2xl border border-border bg-background/60 p-4"
+        )}
+      >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-semibold">{t("security.appLockTitle")}</h3>
@@ -679,7 +718,11 @@ export function SecuritySection({
             )}
           </div>
 
-          {credentials.length > 0 && (
+          {credentials.length === 0 ? (
+            <p className="text-xs text-muted-foreground">
+              {t("security.noBiometrics")}
+            </p>
+          ) : (
             <ul className="space-y-1.5">
               {credentials.map((cred) => (
                 <li
@@ -717,10 +760,18 @@ export function SecuritySection({
             {securityMsg}
           </p>
         )}
-      </div>
+      </section>
 
       {/* 2. BACKUP & RESTORE */}
-      <div className="space-y-3 rounded-2xl border border-border bg-background/60 p-4">
+      <section
+        aria-label={t("security.backupTitle")}
+        className={cn(
+          "space-y-3",
+          isPage
+            ? "card-soft-surface w-full min-w-0 rounded-[18px] bg-card p-5 sm:p-6 lg:col-span-6"
+            : "rounded-2xl border border-border bg-background/60 p-4"
+        )}
+      >
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
             <h3 className="text-sm font-semibold">{t("security.backupTitle")}</h3>
@@ -769,7 +820,11 @@ export function SecuritySection({
           <span>{t("security.weeklyBackupToggle")}</span>
         </label>
 
-        {cloudBackups.length > 0 && (
+        {cloudBackups.length === 0 ? (
+          <p className="text-xs text-muted-foreground">
+            {t("security.noCloudBackups")}
+          </p>
+        ) : (
           <div className="space-y-1.5">
             <p className="text-xs font-semibold">{t("security.recentCloudBackups")}</p>
             <ul className="space-y-1.5">
@@ -845,7 +900,7 @@ export function SecuritySection({
                   type="button"
                   disabled={busy}
                   onClick={() => void handleCommitRestore()}
-                  className="btn-gold-gradient inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl px-4 text-xs font-bold disabled:opacity-60"
+                  className="btn-brand-primary inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl px-4 text-xs font-bold disabled:opacity-60"
                 >
                   {busy && (
                     <LoaderCircle
@@ -869,10 +924,18 @@ export function SecuritySection({
             </div>
           )}
         </div>
-      </div>
+      </section>
 
       {/* 3. PRIVACY CONTROLS & DELETE ALL DATA */}
-      <div className="space-y-3 rounded-2xl border border-destructive/30 bg-expense-muted/20 p-4">
+      <section
+        aria-label={t("security.privacyTitle")}
+        className={cn(
+          "space-y-3",
+          isPage
+            ? "card-soft-surface w-full min-w-0 rounded-[18px] border-destructive/30 bg-card p-5 sm:p-6 lg:col-span-12"
+            : "rounded-2xl border border-destructive/30 bg-expense-muted/20 p-4"
+        )}
+      >
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
             <h3 className="text-sm font-semibold">{t("security.privacyTitle")}</h3>
@@ -887,6 +950,25 @@ export function SecuritySection({
             <ShieldCheck className="size-3.5" aria-hidden="true" />
             <span>{t("common.privacyPolicy")}</span>
           </Link>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <a
+            href="/api/backup/export?format=json"
+            download
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-border bg-background px-3 text-xs font-semibold hover:bg-muted"
+          >
+            <FileJson className="size-3.5 text-primary" aria-hidden="true" />
+            <span>{t("security.exportAllJson")}</span>
+          </a>
+          <a
+            href="/api/backup/export?format=xlsx"
+            download
+            className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-border bg-background px-3 text-xs font-semibold hover:bg-muted"
+          >
+            <FileSpreadsheet className="size-3.5 text-primary" aria-hidden="true" />
+            <span>{t("security.exportAllExcel")}</span>
+          </a>
         </div>
 
         <form onSubmit={handleDeleteAllMyData} className="space-y-2.5">
@@ -925,7 +1007,7 @@ export function SecuritySection({
             </p>
           )}
         </form>
-      </div>
-    </section>
+      </section>
+    </WrapperTag>
   );
 }

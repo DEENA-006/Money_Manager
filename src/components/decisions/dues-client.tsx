@@ -413,7 +413,7 @@ export function DuesClient({
                 <button
                   type="submit"
                   disabled={savingBill}
-                  className="btn-brand-primary inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl px-4 text-xs font-semibold disabled:opacity-60"
+                  className="btn-gold-gradient inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl px-4 text-xs font-semibold disabled:opacity-60"
                 >
                   <Plus className="size-4" aria-hidden="true" />
                   <span>{t("decisions.saveBillButton")}</span>

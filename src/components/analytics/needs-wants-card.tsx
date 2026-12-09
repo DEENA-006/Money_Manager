@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
+import dynamic from "next/dynamic";
 import { CheckCircle2, CircleDashed, Sparkles } from "lucide-react";
 import type { AppLocale } from "@/config/app";
 import { formatCurrency, type NumberFormatMode } from "@/lib/format/currency";
@@ -12,6 +12,22 @@ import {
   WidgetError,
   WidgetSkeleton,
 } from "@/components/dashboard/shared-card-chrome";
+
+const LazyNeedsWantsDonut = dynamic(
+  () =>
+    import("@/components/charts/dashboard-recharts").then(
+      (mod) => mod.NeedsWantsDonutChart
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <div
+        aria-hidden="true"
+        className="size-36 rounded-full bg-muted/45 motion-safe:animate-pulse"
+      />
+    ),
+  }
+);
 
 interface NeedsWantsCardProps {
   loading: boolean;
@@ -53,7 +69,6 @@ export function NeedsWantsCard({
   periodLabel,
 }: NeedsWantsCardProps) {
   const { t } = useI18n();
-  const uid = React.useId().replace(/:/g, "");
   const hasSpend = split.slices.length > 0;
 
   return (
@@ -90,95 +105,12 @@ export function NeedsWantsCard({
             aria-label={t("analytics.needsWantsChartAria")}
             className="relative h-36 w-36 shrink-0"
           >
-            <ResponsiveContainer
-              width={144}
-              height={144}
-              minWidth={0}
-              initialDimension={{ width: 144, height: 144 }}
-            >
-              <PieChart>
-                <defs>
-                  {split.slices.map((slice, idx) => (
-                    <pattern
-                      key={slice.key}
-                      id={`nw-pat-${uid}-${idx}`}
-                      width="8"
-                      height="8"
-                      patternUnits="userSpaceOnUse"
-                      patternTransform={
-                        slice.pattern === "diagonal" ? "rotate(45)" : undefined
-                      }
-                    >
-                      <rect width="8" height="8" fill={slice.color} />
-                      {slice.pattern === "dots" ? (
-                        <circle
-                          cx="4"
-                          cy="4"
-                          r="1.5"
-                          fill="var(--card)"
-                          fillOpacity="0.5"
-                        />
-                      ) : slice.pattern === "diagonal" ? (
-                        <line
-                          x1="0"
-                          y1="0"
-                          x2="0"
-                          y2="8"
-                          stroke="var(--card)"
-                          strokeOpacity="0.38"
-                          strokeWidth="2.2"
-                        />
-                      ) : null}
-                    </pattern>
-                  ))}
-                </defs>
-                <Pie
-                  data={split.slices}
-                  dataKey="valueNumber"
-                  nameKey="key"
-                  cx="50%"
-                  cy="50%"
-                  innerRadius={40}
-                  outerRadius={60}
-                  paddingAngle={2}
-                  stroke="var(--card)"
-                  strokeWidth={2}
-                >
-                  {split.slices.map((slice, idx) => (
-                    <Cell
-                      key={slice.key}
-                      fill={
-                        slice.pattern === "solid"
-                          ? slice.color
-                          : `url(#nw-pat-${uid}-${idx})`
-                      }
-                    />
-                  ))}
-                </Pie>
-                <Tooltip
-                  content={({ active, payload }) => {
-                    if (!active || !payload?.length) return null;
-                    const s = payload[0]?.payload as NeedsWantsSlice | undefined;
-                    if (!s) return null;
-                    return (
-                      <div className="rounded-xl border border-border bg-card px-3 py-1.5 text-xs shadow-md">
-                        <p className="font-semibold text-foreground">
-                          {t(`analytics.needWantLabels.${s.key}`)}
-                        </p>
-                        <p className="font-mono font-semibold text-primary tabular-nums">
-                          {formatCurrency(s.amountDecimal, {
-                            currency,
-                            numberFormat,
-                            locale,
-                          })}{" "}
-                          ({s.percentage}%)
-                        </p>
-                      </div>
-                    );
-                  }}
-                />
-              </PieChart>
-            </ResponsiveContainer>
+            <LazyNeedsWantsDonut
+              split={split}
+              currency={currency}
+              numberFormat={numberFormat}
+              locale={locale}
+            />
 
             <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-2 text-center">
               <span className="max-w-[70px] truncate font-mono text-[11px] font-bold text-foreground tabular-nums">

@@ -256,6 +256,38 @@ function AppShellInner({
     return () => window.clearInterval(id);
   }, []);
 
+  // Prefetch top quick-nav routes quietly well after initial interactive settle
+  React.useEffect(() => {
+    if (!isAuthenticated || !isOnline || typeof router.prefetch !== "function") return;
+    const priorityRoutes = ["/today", "/add", "/history"].filter((r) => r !== pathname);
+    let cancelled = false;
+    const timers: number[] = [];
+    const startTimer = window.setTimeout(() => {
+      priorityRoutes.forEach((route, idx) => {
+        const t = window.setTimeout(() => {
+          if (!cancelled && typeof router.prefetch === "function") {
+            router.prefetch(route);
+          }
+        }, idx * 500);
+        timers.push(t);
+      });
+    }, 4500);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(startTimer);
+      timers.forEach((t) => window.clearTimeout(t));
+    };
+  }, [isAuthenticated, isOnline, pathname, router]);
+
+  const handleIntentPrefetch = React.useCallback(
+    (href: string) => {
+      if (isAuthenticated && isOnline && typeof router.prefetch === "function") {
+        router.prefetch(href);
+      }
+    },
+    [isAuthenticated, isOnline, router]
+  );
+
   const [searchQuery, setSearchQuery] = React.useState(
     () => searchParams.get("q") ?? ""
   );
@@ -629,17 +661,17 @@ function AppShellInner({
         },
         {
           id: "calendar",
-          href: "/today#catch-up",
+          href: "/calendar",
           label: t("nav.calendar"),
           icon: Calendar,
-          match: (p) => p.startsWith("/today"),
+          match: (p) => p.startsWith("/calendar"),
         },
         {
           id: "reports",
-          href: "/coming-soon?feature=reports",
+          href: "/reports",
           label: t("nav.reports"),
           icon: FileText,
-          match: (p, f) => p.startsWith("/coming-soon") && f === "reports",
+          match: (p) => p.startsWith("/reports"),
         },
         {
           id: "categories",
@@ -657,17 +689,17 @@ function AppShellInner({
         },
         {
           id: "security",
-          href: "/settings#security",
+          href: "/security",
           label: t("nav.security"),
           icon: Lock,
-          match: () => false,
+          match: (p) => p.startsWith("/security"),
         },
         {
           id: "household",
-          href: "/settings#household",
+          href: "/household",
           label: t("nav.household"),
           icon: Users,
-          match: () => false,
+          match: (p) => p.startsWith("/household"),
         },
         {
           id: "help",
@@ -815,6 +847,8 @@ function AppShellInner({
                 <Link
                   key={item.id}
                   href={item.href}
+                  onMouseEnter={() => handleIntentPrefetch(item.href)}
+                  onFocus={() => handleIntentPrefetch(item.href)}
                   onClick={onNavigate}
                   aria-current={active ? "page" : undefined}
                   className={cn(
@@ -997,7 +1031,7 @@ function AppShellInner({
                       : t("topbar.notificationsLabel")
                   }
                   onClick={handleToggleNotifications}
-                  className="relative flex size-11 cursor-pointer items-center justify-center rounded-full border border-border bg-background text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="hit-extend relative flex size-11 cursor-pointer items-center justify-center rounded-full border border-border bg-background text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <Bell className="size-4" aria-hidden="true" />
                   {notificationCount > 0 && (
@@ -1177,7 +1211,7 @@ function AppShellInner({
                     : t("topbar.notificationsLabel")
                 }
                 onClick={handleToggleNotifications}
-                className="relative flex size-11 cursor-pointer items-center justify-center rounded-full border border-border bg-background text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="hit-extend relative flex size-11 cursor-pointer items-center justify-center rounded-full border border-border bg-background text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <Bell className="size-4" aria-hidden="true" />
                 {notificationCount > 0 && (
@@ -1453,6 +1487,8 @@ function AppShellInner({
                 <Link
                   key={item.href}
                   href={item.href}
+                  onTouchStart={() => handleIntentPrefetch(item.href)}
+                  onFocus={() => handleIntentPrefetch(item.href)}
                   aria-current={active ? "page" : undefined}
                   className={cn(
                     "flex min-h-12 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-2xl border px-1.5 py-1 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",

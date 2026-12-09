@@ -7,6 +7,11 @@ import {
   syncPaletteFromServer,
   THEME_CHANGE_EVENT,
 } from "@/lib/offline/palette-sync";
+import {
+  ANIMATION_CHANGE_EVENT,
+  ANIMATION_STORAGE_KEY,
+  syncMotionAttributeOnDocument,
+} from "@/lib/motion/tokens";
 
 export type ThemePalette = "green" | "gold";
 export type ThemePreference = "light" | "dark" | "system";
@@ -113,6 +118,28 @@ export function ThemeProvider({
     root.setAttribute("data-palette", palette);
     root.setAttribute("data-text-size", textSize);
   }, [resolvedTheme, palette, textSize]);
+
+  React.useEffect(() => {
+    syncMotionAttributeOnDocument();
+    const onMotionUpdate = () => syncMotionAttributeOnDocument();
+    const onStorage = (e: StorageEvent) => {
+      if (!e.key || e.key === ANIMATION_STORAGE_KEY) {
+        syncMotionAttributeOnDocument();
+      }
+    };
+    const mq =
+      typeof window.matchMedia === "function"
+        ? window.matchMedia("(prefers-reduced-motion: reduce)")
+        : null;
+    window.addEventListener(ANIMATION_CHANGE_EVENT, onMotionUpdate);
+    window.addEventListener("storage", onStorage);
+    mq?.addEventListener("change", onMotionUpdate);
+    return () => {
+      window.removeEventListener(ANIMATION_CHANGE_EVENT, onMotionUpdate);
+      window.removeEventListener("storage", onStorage);
+      mq?.removeEventListener("change", onMotionUpdate);
+    };
+  }, []);
 
   const setTheme = React.useCallback((next: ThemePreference) => {
     window.localStorage.setItem(THEME_STORAGE_KEY, next);

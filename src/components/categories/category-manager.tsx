@@ -193,7 +193,7 @@ export function CategoryManager({
         <button
           type="submit"
           disabled={busy}
-          className="btn-gold-gradient inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold disabled:opacity-60 sm:col-span-4 sm:justify-self-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="btn-brand-primary inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold disabled:opacity-60 sm:col-span-4 sm:justify-self-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <Plus className="size-4" aria-hidden="true" />
           <span>{t("settings.addCategory")}</span>
@@ -307,7 +307,7 @@ export function CategoryManager({
                       disabled={busy}
                       aria-label={t("common.save")}
                       onClick={() => void handleRenameSave(cat)}
-                      className="btn-gold-gradient flex size-11 cursor-pointer items-center justify-center rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="btn-brand-primary flex size-11 cursor-pointer items-center justify-center rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <Check className="size-4" aria-hidden="true" />
                     </button>

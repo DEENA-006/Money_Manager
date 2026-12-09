@@ -69,12 +69,18 @@ const THEME_INIT_SCRIPT = `
     var t = localStorage.getItem('mm_theme') || 'light';
     var p = localStorage.getItem('mm_palette') || 'green';
     var s = localStorage.getItem('mm_text_size') || 'normal';
+    var a = localStorage.getItem('mm_animations') || 'full';
+    var m = ['full','reduced','off'].indexOf(a) !== -1 ? a : 'full';
+    var rm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var resolvedMotion = m === 'off' ? 'off' : (m === 'reduced' || rm ? 'reduced' : 'full');
     var d = t === 'dark' || (t === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
     var r = document.documentElement;
     r.classList.toggle('dark', d);
     r.style.colorScheme = d ? 'dark' : 'light';
     r.setAttribute('data-palette', p === 'gold' ? 'gold' : 'green');
     r.setAttribute('data-text-size', ['normal','large','xl'].indexOf(s) !== -1 ? s : 'normal');
+    r.setAttribute('data-motion-pref', m);
+    r.setAttribute('data-motion', resolvedMotion);
   } catch(e) {}
 })();
 `;
@@ -98,6 +104,7 @@ export default async function RootLayout({
       lang="en"
       data-palette="green"
       data-text-size="normal"
+      data-motion="full"
       data-scroll-behavior="smooth"
       suppressHydrationWarning
       className={`${inter.variable} ${playfair.variable} ${notoSansTamil.variable} ${jetbrainsMono.variable}`}

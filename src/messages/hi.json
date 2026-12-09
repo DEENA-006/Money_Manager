@@ -61,7 +61,8 @@
       "thursday": "गुरुवार",
       "friday": "शुक्रवार",
       "saturday": "शनिवार"
-    }
+    },
+    "dismiss": "बंद करें"
   },
   "sync": {
     "synced": "सिंक किया गया",
@@ -402,7 +403,16 @@
     "telegramDisconnect": "टेलीग्राम अनलिंक करें",
     "telegramGenerateCode": "टेलीग्राम लिंक कोड बनाएं",
     "telegramCodeLabel": "वन-टाइम लिंक कोड (15 मिनट में समाप्त)",
-    "telegramCodeInstructions": "अपना खाता लिंक करने के लिए यह कोड टेलीग्राम बॉट को भेजें।"
+    "telegramCodeInstructions": "अपना खाता लिंक करने के लिए यह कोड टेलीग्राम बॉट को भेजें।",
+    "moreToolsTitle": "सुरक्षा और परिवार",
+    "moreToolsSubtitle": "अपने ऐप लॉक PIN, क्लाउड बैकअप, डेटा विलोपन और पारिवारिक साझाकरण को समर्पित पृष्ठों पर प्रबंधित करें।",
+    "animationsLabel": "एनिमेशन",
+    "animationsHint": "केवल इस डिवाइस पर सहेजा जाता है। बंद न होने पर सिस्टम की कम गति सेटिंग का पालन करता है।",
+    "animationOptions": {
+      "full": "पूर्ण",
+      "reduced": "कम",
+      "off": "बंद"
+    }
   },
   "home": {
     "welcome": "स्वागत है",
@@ -826,7 +836,10 @@
       "7": "7 दिन पहले"
     },
     "shareWithHousehold": "परिवार के साथ साझा करें",
-    "sharedHouseholdBadge": "परिवार"
+    "sharedHouseholdBadge": "परिवार",
+    "recommendedBadge": "अनुशंसित",
+    "recommendedSplitHint": "सुझाया गया विभाजन आपके आपातकालीन फंड और प्राथमिक लक्ष्यों को प्राथमिकता देता है।",
+    "overBudgetBadge": "बजट से अधिक"
   },
   "export": {
     "title": "विवरण निर्यात करें",
@@ -912,7 +925,13 @@
     "reasonInvalidAmount": "राशि अनुपस्थित/अमान्य"
   },
   "security": {
+    "pageTitle": "सुरक्षा",
     "title": "सुरक्षा और क्लाउड बैकअप",
+    "loadError": "अभी सुरक्षा स्थिति लोड नहीं की जा सकी।",
+    "noBiometrics": "अभी तक कोई पासकी या बायोमेट्रिक पंजीकृत नहीं है।",
+    "noCloudBackups": "अभी तक कोई क्लाउड बैकअप स्नैपशॉट सहेजा नहीं गया है।",
+    "exportAllJson": "सारा डेटा निर्यात करें (JSON)",
+    "exportAllExcel": "सारा डेटा निर्यात करें (Excel)",
     "subtitle": "PIN या बायोमेट्रिक लॉक से ऐप सुरक्षित करें, बैकअप लें या अपना डेटा मिटाएँ।",
     "appLockTitle": "ऐप लॉक",
     "appLockStorageWarning": "स्पष्ट सूचना: ऐप लॉक केवल ऐप स्क्रीन की सुरक्षा करता है — यह आपके डिवाइस स्टोरेज को एन्क्रिप्ट नहीं करता।",
@@ -987,7 +1006,15 @@
     "deleteFailedError": "डेटा हटाया नहीं जा सका। कृपया पुनः प्रयास करें।"
   },
   "household": {
+    "pageTitle": "परिवार",
     "title": "पारिवारिक साझाकरण",
+    "loadError": "अभी परिवार विवरण लोड नहीं किया जा सका।",
+    "sharedBudgetsGoalsTitle": "साझा बजट और लक्ष्य",
+    "sharedBudgetsGoalsSubtitle": "परिवार के सदस्यों को दिखने वाले साझा मासिक बजट और बचत लक्ष्य प्रबंधित करें।",
+    "sharedBudgetsEmpty": "अभी कोई साझा बजट नहीं है। बजट पृष्ठ से साझाकरण चालू करें।",
+    "sharedGoalsEmpty": "अभी कोई साझा लक्ष्य नहीं है। लक्ष्य पृष्ठ से साझाकरण चालू करें।",
+    "manageSharedBudgets": "बजट प्रबंधित करें",
+    "manageSharedGoals": "लक्ष्य प्रबंधित करें",
     "subtitle": "आमंत्रित परिवार या सदस्यों के साथ गैर-निजी खर्च, बजट और लक्ष्य साझा करें।",
     "createTitle": "नया परिवार समूह बनाएँ",
     "createSubtitle": "निजी प्रविष्टियाँ अपने तक सीमित रखते हुए परिवार के सदस्यों को ईमेल से आमंत्रित करें।",
@@ -1061,5 +1088,111 @@
       "singleExpense": "{item} ({amount}) आपके सामान्य {category} खर्च ({typical}) से {pct}% अधिक है।",
       "categorySpike": "{category} आपके 3-माह के औसत से {pct}% अधिक है ({current} बनाम {average})।"
     }
+  },
+  "reports": {
+    "title": "रिपोर्ट स्टूडियो",
+    "subtitle": "अंतर्निहित विश्लेषण, अवधि ड्रिल-डाउन, पिवट तालिका और निर्यात।",
+    "asOfLabel": "अद्यतन समय",
+    "exportExcel": "Excel निर्यात",
+    "exportPdf": "PDF निर्यात",
+    "printButton": "प्रिंट करें",
+    "shareButton": "24 घंटे लिंक साझा करें",
+    "tabGroupLabel": "रिपोर्ट अवधि टैब",
+    "previousPeriod": "पिछली अवधि",
+    "nextPeriod": "अगली अवधि",
+    "filtersButton": "फ़िल्टर और दृश्य",
+    "presets": {
+      "this_month": "इस माह",
+      "last_month": "पिछले माह",
+      "last_7_days": "पिछले 7 दिन",
+      "last_30_days": "पिछले 30 दिन",
+      "last_6_months": "पिछले 6 माह"
+    },
+    "dateFromLabel": "प्रारंभ तिथि",
+    "dateToLabel": "अंतिम तिथि",
+    "txTypeFilterLabel": "प्रविष्टि प्रकार",
+    "needWantFilterLabel": "आवश्यकता / इच्छा",
+    "needWantAll": "सभी टैग",
+    "categoryFilterLabel": "श्रेणियाँ",
+    "saveViewPlaceholder": "सहेजे जाने वाले दृश्य का नाम...",
+    "saveViewButton": "दृश्य सहेजें",
+    "deleteSavedView": "सहेजा गया दृश्य हटाएँ",
+    "shareSectionTitle": "अस्थायी साझा लिंक (24 घंटे)",
+    "shareSectionHint": "केवल-पढ़ने के लिए स्नैपशॉट लिंक जो 24 घंटे में स्वतः समाप्त हो जाता है।",
+    "createShareLink": "24 घंटे का लिंक बनाएँ",
+    "copyLink": "लिंक कॉपी करें",
+    "copiedLabel": "कॉपी हो गया",
+    "shareRevoked": "निरस्त",
+    "shareExpired": "समाप्त",
+    "shareActiveUntil": "{date} UTC तक सक्रिय",
+    "revokeShare": "निरस्त करें",
+    "swipeHint": "मोबाइल पर चार्ट स्वाइप करें",
+    "previousChart": "पिछला चार्ट",
+    "nextChart": "अगला चार्ट",
+    "comparison": {
+      "previousWeekday": "पिछले सप्ताह के इसी दिन से तुलना",
+      "previousWeek": "पिछले सप्ताह से तुलना",
+      "previousMonth": "पिछले माह से तुलना"
+    },
+    "busiestDayLabel": "सबसे अधिक खर्च वाला दिन",
+    "dayTimelineTitle": "दैनिक प्रविष्टियों की समयरेखा",
+    "cashflowBarsTitle": "आय बनाम व्यय विवरण",
+    "tapBarToDrillDown": "मिलान प्रविष्टियाँ देखने के लिए बार टैप करें",
+    "showLegend": "लीजेंड दिखाएँ",
+    "hideLegend": "लीजेंड छिपाएँ",
+    "drilldownTitle": "मिलान प्रविष्टियाँ",
+    "tapSliceToDrillDown": "मिलान प्रविष्टियाँ देखने के लिए स्लाइस टैप करें",
+    "noExpensesInPeriod": "चयनित फ़िल्टर के लिए कोई खर्च नहीं मिला।",
+    "cumulativeBudgetTitle": "संचयी खर्च बनाम बजट",
+    "cumulativeSpendLabel": "संचयी खर्च",
+    "weekdayPatternTitle": "सप्ताह के दिन के अनुसार खर्च",
+    "top5ExpensesTitle": "शीर्ष 5 खर्च",
+    "top10ExpensesTitle": "शीर्ष 10 खर्च",
+    "goalProgressTitle": "लक्ष्य प्रगति",
+    "pivotTableTitle": "श्रेणी × माह पिवट तालिका",
+    "pivotTableSubtitle": "उस श्रेणी और माह की प्रविष्टियाँ देखने के लिए किसी राशि पर टैप करें।",
+    "pivotTotalColumn": "कुल",
+    "monthlyEmailSubject": "Money Manager मासिक रिपोर्ट — {month}",
+    "monthlyEmailIntro": "{month} के लिए आपका स्वचालित वित्तीय सारांश। चार्ट के साथ आपकी PDF रिपोर्ट संलग्न है।",
+    "topCategoryLabel": "शीर्ष खर्च श्रेणी",
+    "monthlyEmailPdfNote": "आपकी मासिक रिपोर्ट प्राथमिकता के अनुसार Money Manager द्वारा सुरक्षित रूप से तैयार।",
+    "settingsTitle": "रिपोर्ट स्टूडियो और मासिक PDF ईमेल",
+    "settingsSubtitle": "डिफ़ॉल्ट टैब, अवधि, दृश्य चार्ट और हर महीने की 1 तारीख को सुबह 9:00 बजे PDF ईमेल चुनें।",
+    "settingsDefaultTab": "डिफ़ॉल्ट रिपोर्ट टैब",
+    "settingsDefaultRange": "डिफ़ॉल्ट तिथि सीमा",
+    "settingsVisibleCharts": "दिखने वाले चार्ट",
+    "chartToggleLabels": {
+      "overview": "आय बनाम व्यय बार",
+      "category_breakdown": "श्रेणी विवरण",
+      "needs_wants": "आवश्यकता बनाम इच्छा",
+      "trend_6m": "6-माह का रुझान",
+      "budget_pace": "संचयी खर्च बनाम बजट",
+      "weekday_pattern": "साप्ताहिक खर्च पैटर्न",
+      "top_expenses": "शीर्ष खर्च",
+      "pivot_table": "श्रेणी × माह पिवट तालिका"
+    },
+    "settingsMonthlyEmailToggle": "माह की 1 तारीख को सुबह 9:00 बजे PDF सारांश ईमेल भेजें",
+    "settingsMonthlyEmailHint": "पिछले माह की PDF रिपोर्ट आपकी चयनित भाषा में आपके ईमेल पर भेजेगा।",
+    "sendTestEmailButton": "अभी मुझे परीक्षण रिपोर्ट भेजें",
+    "sendTestEmailSuccess": "परीक्षण मासिक PDF रिपोर्ट आपके ईमेल पर भेज दी गई है।",
+    "sendTestEmailMissingKey": "ईमेल भेजने के लिए RESEND_API_KEY सेट करें।",
+    "sendTestEmailError": "अभी परीक्षण ईमेल नहीं भेजा जा सका।"
+  },
+  "calendar": {
+    "title": "खर्च कैलेंडर और कैच-अप",
+    "subtitle": "छूटे हुए दिनों की याद दिलाने और त्वरित प्रविष्टि के साथ दैनिक खर्च हीटमैप।",
+    "summaryLabel": "कैलेंडर सारांश",
+    "currentStreakLabel": "लॉगिंग स्ट्रीक",
+    "daysUnit": "दिन",
+    "missedDaysLabel": "छूटे दिन (30 दिन)",
+    "monthSpendLabel": "इस माह का कुल खर्च",
+    "prevMonth": "पिछला माह",
+    "nextMonth": "अगला माह",
+    "heatLow": "कम",
+    "heatHigh": "अधिक",
+    "missedLegend": "कैच-अप आवश्यक",
+    "selectedDayTitle": "चयनित दिन",
+    "addForSelectedDay": "इस दिन के लिए प्रविष्टि जोड़ें",
+    "noEntriesForDay": "इस दिन कोई लेनदेन दर्ज नहीं है।"
   }
 }

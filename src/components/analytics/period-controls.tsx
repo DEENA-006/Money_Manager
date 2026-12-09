@@ -142,7 +142,7 @@ export function PeriodControls({
             }
             aria-label={t("analytics.prevPeriod")}
             data-testid="period-prev"
-            className="flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-border bg-background text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="hit-extend flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-border bg-background text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <ChevronLeft className="size-4" aria-hidden="true" />
           </button>
@@ -190,7 +190,7 @@ export function PeriodControls({
             }
             aria-label={t("analytics.nextPeriod")}
             data-testid="period-next"
-            className="flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-border bg-background text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="hit-extend flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-border bg-background text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <ChevronRight className="size-4" aria-hidden="true" />
           </button>

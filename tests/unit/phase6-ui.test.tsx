@@ -15,9 +15,13 @@ import enMessages from "@/messages/en.json";
 import { I18nProvider } from "@/components/providers/i18n-provider";
 import { ThemeProvider } from "@/components/providers/theme-provider";
 import { AppLockGate } from "@/components/security/app-lock-gate";
+import { AppLockProvider } from "@/components/security/app-lock-context";
+import { SecurityClient } from "@/components/security/security-client";
 import { SecuritySection } from "@/components/security/security-section";
+import { HouseholdClient } from "@/components/household/household-client";
 import { HouseholdSection } from "@/components/household/household-section";
 import { MemberFilterBar } from "@/components/household/member-filter-bar";
+import { SettingsClient } from "@/components/settings/settings-client";
 import { TransactionItemRow } from "@/components/transactions/transaction-item-row";
 import { DashboardClient } from "@/components/dashboard/dashboard-client";
 import { TodayClient } from "@/components/transactions/today-client";
@@ -35,12 +39,15 @@ import type { HouseholdBundle, HouseholdMemberSummary } from "@/lib/household/co
 import type { LocalCategory, LocalSettings, LocalTransaction } from "@/lib/offline/db";
 
 const routerPushMock = vi.fn();
+const routerReplaceMock = vi.fn();
 const routerRefreshMock = vi.fn();
+let currentMockPathname = "/settings";
 
 vi.mock("next/navigation", () => ({
-  usePathname: () => "/settings",
+  usePathname: () => currentMockPathname,
   useRouter: () => ({
     push: routerPushMock,
+    replace: routerReplaceMock,
     refresh: routerRefreshMock,
   }),
   useSearchParams: () => new URLSearchParams(),
@@ -248,7 +255,10 @@ const HOUSEHOLD_BUNDLE: HouseholdBundle = {
   ],
 };
 
-function renderWithProviders(ui: React.ReactElement, locale: "en" | "ta" = "en") {
+function renderWithProviders(
+  ui: React.ReactElement,
+  locale: "en" | "ta" | "hi" = "en"
+) {
   window.localStorage.setItem("mm_locale", locale);
   return render(
     <ThemeProvider initialTheme="light" initialPalette="green">
@@ -871,5 +881,146 @@ describe("Phase 6 UI — Household Mode, Author-Only Edits & 4-Screen Member Par
     expect(screen.getByRole("button", { name: "அனைவரும்" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "நான்" })).toBeInTheDocument();
     expect(container.textContent).not.toMatch(RAW_KEY_RE);
+  });
+
+  it("moves Security & Household out of Settings into dedicated pages, keeps compact Settings card, redirects legacy hashes, and checks App Lock + nav links", async () => {
+    currentMockPathname = "/settings";
+    window.history.replaceState(null, "", "/settings");
+    const settingsView = renderWithProviders(
+      <SettingsClient
+        userId={USER_ME}
+        userEmail="arun@example.com"
+        initialSettings={SETTINGS}
+      />
+    );
+
+    const linksCard = screen.getByTestId("settings-more-pages-card");
+    expect(within(linksCard).getByRole("link", { name: "Security" })).toHaveAttribute(
+      "href",
+      "/security"
+    );
+    expect(within(linksCard).getByRole("link", { name: "Household" })).toHaveAttribute(
+      "href",
+      "/household"
+    );
+    expect(screen.queryByRole("heading", { name: "App Lock" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Household Sharing" })).toBeNull();
+
+    // Sidebar and mobile navigation include /security and /household instead of #anchors
+    expect(document.querySelector("aside a[href='/security']")).toBeInTheDocument();
+    expect(document.querySelector("aside a[href='/household']")).toBeInTheDocument();
+    expect(document.querySelector("a[href='/settings#security']")).toBeNull();
+    expect(document.querySelector("a[href='/settings#household']")).toBeNull();
+    settingsView.unmount();
+
+    // Backward-compatible hash redirects
+    window.history.replaceState(null, "", "/settings?reset_pin=1#security");
+    const secRedirectRender = renderWithProviders(
+      <SettingsClient
+        userId={USER_ME}
+        userEmail="arun@example.com"
+        initialSettings={SETTINGS}
+      />
+    );
+    await waitFor(() => {
+      expect(routerReplaceMock).toHaveBeenCalledWith("/security?reset_pin=1");
+    });
+    secRedirectRender.unmount();
+
+    window.history.replaceState(null, "", "/settings?invite=inv-1#household");
+    const hhRedirectRender = renderWithProviders(
+      <SettingsClient
+        userId={USER_ME}
+        userEmail="arun@example.com"
+        initialSettings={SETTINGS}
+      />
+    );
+    await waitFor(() => {
+      expect(routerReplaceMock).toHaveBeenCalledWith("/household?invite=inv-1");
+    });
+    hhRedirectRender.unmount();
+    window.history.replaceState(null, "", "/");
+
+    // Dedicated /security & /household pages render cleanly across en, ta, hi with localized titles
+    currentMockPathname = "/security";
+    for (const loc of ["en", "ta", "hi"] as const) {
+      const secPage = renderWithProviders(
+        <SecurityClient
+          userId={USER_ME}
+          userEmail="arun@example.com"
+          initialSettings={{ ...SETTINGS, language: loc }}
+        />,
+        loc
+      );
+      expect(screen.getByTestId("security-page-root")).toBeInTheDocument();
+      expect(secPage.container.textContent).not.toMatch(RAW_KEY_RE);
+      expect(document.title).not.toMatch(RAW_KEY_RE);
+      secPage.unmount();
+    }
+
+    currentMockPathname = "/household";
+    for (const loc of ["en", "ta", "hi"] as const) {
+      const hhPage = renderWithProviders(
+        <HouseholdClient
+          userId={USER_ME}
+          userEmail="arun@example.com"
+          initialSettings={{ ...SETTINGS, language: loc }}
+          initialCategories={CATEGORIES}
+        />,
+        loc
+      );
+      expect(screen.getByTestId("household-page-root")).toBeInTheDocument();
+      expect(hhPage.container.textContent).not.toMatch(RAW_KEY_RE);
+      expect(document.title).not.toMatch(RAW_KEY_RE);
+      hhPage.unmount();
+    }
+
+    // App Lock gate protects /security and /household when initialLocked is true
+    currentMockPathname = "/security";
+    const lockedSecurity = renderWithProviders(
+      <AppLockProvider
+        value={{
+          initialLocked: true,
+          appLockEnabled: true,
+          biometricEnabled: false,
+          timeoutSeconds: 300,
+          canResetViaReauth: false,
+        }}
+      >
+        <SecurityClient
+          userId={USER_ME}
+          userEmail="arun@example.com"
+          initialSettings={{ ...SETTINGS, app_lock_enabled: true }}
+        />
+      </AppLockProvider>
+    );
+    expect(screen.getByTestId("app-lock-screen")).toBeInTheDocument();
+    expect(screen.queryByTestId("security-page-root")).toBeNull();
+    lockedSecurity.unmount();
+
+    currentMockPathname = "/household";
+    const lockedHousehold = renderWithProviders(
+      <AppLockProvider
+        value={{
+          initialLocked: true,
+          appLockEnabled: true,
+          biometricEnabled: false,
+          timeoutSeconds: 300,
+          canResetViaReauth: false,
+        }}
+      >
+        <HouseholdClient
+          userId={USER_ME}
+          userEmail="arun@example.com"
+          initialSettings={{ ...SETTINGS, app_lock_enabled: true }}
+          initialCategories={CATEGORIES}
+        />
+      </AppLockProvider>
+    );
+    expect(screen.getByTestId("app-lock-screen")).toBeInTheDocument();
+    expect(screen.queryByTestId("household-page-root")).toBeNull();
+    lockedHousehold.unmount();
+
+    currentMockPathname = "/settings";
   });
 });

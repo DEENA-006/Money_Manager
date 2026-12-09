@@ -151,7 +151,7 @@ export function TransactionItemRow({
             type="button"
             aria-label={`${t("common.duplicate")} ${title}`}
             onClick={() => onDuplicate(transaction)}
-            className="flex size-11 cursor-pointer items-center justify-center rounded-xl border border-border bg-background text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="hit-extend flex size-11 cursor-pointer items-center justify-center rounded-xl border border-border bg-background text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Copy className="size-4" aria-hidden="true" />
           </button>
@@ -160,7 +160,7 @@ export function TransactionItemRow({
               type="button"
               aria-label={`${t("common.delete")} ${title}`}
               onClick={() => onDelete(transaction)}
-              className="flex size-11 cursor-pointer items-center justify-center rounded-xl border border-border bg-background text-expense hover:bg-expense-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="hit-extend flex size-11 cursor-pointer items-center justify-center rounded-xl border border-border bg-background text-expense hover:bg-expense-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <Trash2 className="size-4" aria-hidden="true" />
             </button>

@@ -61,7 +61,8 @@
       "thursday": "வியாழன்",
       "friday": "வெள்ளி",
       "saturday": "சனி"
-    }
+    },
+    "dismiss": "நீக்கு"
   },
   "sync": {
     "synced": "ஒத்திசைக்கப்பட்டது",
@@ -402,7 +403,16 @@
     "telegramDisconnect": "டெலிகிராமைத் துண்டி",
     "telegramGenerateCode": "டெலிகிராம் இணைப்புக் குறியீட்டை உருவாக்கு",
     "telegramCodeLabel": "ஒருமுறை குறியீடு (15 நிமிடங்களில் காலாவதியாகும்)",
-    "telegramCodeInstructions": "உங்கள் கணக்கை இணைக்க இந்தக் குறியீட்டை டெலிகிராம் பாட்டிற்கு அனுப்பவும்."
+    "telegramCodeInstructions": "உங்கள் கணக்கை இணைக்க இந்தக் குறியீட்டை டெலிகிராம் பாட்டிற்கு அனுப்பவும்.",
+    "moreToolsTitle": "பாதுகாப்பு & குடும்பம்",
+    "moreToolsSubtitle": "செயலி பூட்டு PIN, மேகக் காப்புப்பிரதி, தரவு நீக்கம் மற்றும் குடும்பப் பகிர்வை தனிப் பக்கங்களில் நிர்வகிக்கவும்.",
+    "animationsLabel": "அசைவூட்டங்கள்",
+    "animationsHint": "இந்தச் சாதனத்தில் மட்டுமே சேமிக்கப்படும். நிறுத்து என அமைக்காதவரை சாதன அமைப்பைப் பின்பற்றும்.",
+    "animationOptions": {
+      "full": "முழுமை",
+      "reduced": "குறைக்கப்பட்டது",
+      "off": "நிறுத்து"
+    }
   },
   "home": {
     "welcome": "நல்வரவு",
@@ -826,7 +836,10 @@
       "7": "7 நாட்கள் முன்"
     },
     "shareWithHousehold": "குடும்பத்துடன் பகிர்",
-    "sharedHouseholdBadge": "குடும்பம்"
+    "sharedHouseholdBadge": "குடும்பம்",
+    "recommendedBadge": "பரிந்துரைக்கப்பட்டது",
+    "recommendedSplitHint": "உங்கள் அவசர நிதி மற்றும் அவசிய இலக்குகளுக்கு முன்னுரிமை அளிக்கப்படும்.",
+    "overBudgetBadge": "பட்ஜெட் தாண்டியது"
   },
   "export": {
     "title": "அறிக்கைகளை ஏற்றுமதி செய்",
@@ -912,7 +925,13 @@
     "reasonInvalidAmount": "தொகை இல்லை/தவறு"
   },
   "security": {
+    "pageTitle": "பாதுகாப்பு",
     "title": "பாதுகாப்பு & மேகக்கணி காப்புப்பிரதி",
+    "loadError": "பாதுகாப்பு நிலையை இப்போது ஏற்ற முடியவில்லை.",
+    "noBiometrics": "பயோமெட்ரிக் அல்லது பாஸ்கீ எதுவும் பதிவு செய்யப்படவில்லை.",
+    "noCloudBackups": "மேகக் காப்புப்பிரதி நகல்கள் எதுவும் சேமிக்கப்படவில்லை.",
+    "exportAllJson": "அனைத்துத் தரவையும் ஏற்றுமதி செய் (JSON)",
+    "exportAllExcel": "அனைத்துத் தரவையும் ஏற்றுமதி செய் (Excel)",
     "subtitle": "PIN அல்லது பயோமெட்ரிக் பூட்டுடன் செயலியைப் பாதுகாக்கவும், காப்புப்பிரதி எடுக்கவும், அல்லது உங்கள் தரவை நீக்கவும்.",
     "appLockTitle": "செயலிப் பூட்டு",
     "appLockStorageWarning": "வெளிப்படையான அறிவிப்பு: செயலிப் பூட்டு திரை அணுகலை மட்டுமே பாதுகாக்கும் — சாதன சேமிப்பகத்தை குறியாக்கம் செய்யாது.",
@@ -987,7 +1006,15 @@
     "deleteFailedError": "உங்கள் தரவை நீக்க முடியவில்லை. மீண்டும் முயற்சிக்கவும்."
   },
   "household": {
+    "pageTitle": "குடும்பம்",
     "title": "குடும்பப் பகிர்வு",
+    "loadError": "குடும்ப விவரங்களை இப்போது ஏற்ற முடியவில்லை.",
+    "sharedBudgetsGoalsTitle": "பகிரப்பட்ட பட்ஜெட்கள் & இலக்குகள்",
+    "sharedBudgetsGoalsSubtitle": "குடும்ப உறுப்பினர்களுக்குத் தெரியும் மாதாந்திர பட்ஜெட்கள் மற்றும் சேமிப்பு இலக்குகளை நிர்வகிக்கவும்.",
+    "sharedBudgetsEmpty": "பகிரப்பட்ட பட்ஜெட்கள் இல்லை. பட்ஜெட் பக்கத்திலிருந்து பகிர்வை இயக்கலாம்.",
+    "sharedGoalsEmpty": "பகிரப்பட்ட இலக்குகள் இல்லை. இலக்குகள் பக்கத்திலிருந்து பகிர்வை இயக்கலாம்.",
+    "manageSharedBudgets": "பட்ஜெட்களை நிர்வகி",
+    "manageSharedGoals": "இலக்குகளை நிர்வகி",
     "subtitle": "அழைக்கப்பட்ட குடும்ப உறுப்பினர்களுடன் தனிப்பட்டதல்லாத செலவுகள், பட்ஜெட்கள் மற்றும் இலக்குகளைப் பகிரவும்.",
     "createTitle": "புதிய குடும்பத்தை உருவாக்கு",
     "createSubtitle": "தனிப்பட்ட பதிவுகளை உங்களுக்கே மறைத்து வைத்து குடும்பத்தினரை மின்னஞ்சலால் அழைக்கவும்.",
@@ -1061,5 +1088,111 @@
       "singleExpense": "{item} ({amount}) உங்கள் வழக்கமான {category} செலவை விட ({typical}) {pct}% அதிகம்.",
       "categorySpike": "{category} உங்கள் 3-மாத சராசரியை விட {pct}% அதிகமாக உள்ளது ({current} vs {average})."
     }
+  },
+  "reports": {
+    "title": "அறிக்கை நிலையம்",
+    "subtitle": "உள்ளமைந்த பகுப்பாய்வு, காலம் வாரியான விவரங்கள், பிவோட் அட்டவணை மற்றும் ஏற்றுமதி.",
+    "asOfLabel": "தற்போதைய நிலை",
+    "exportExcel": "Excel ஏற்றுமதி",
+    "exportPdf": "PDF ஏற்றுமதி",
+    "printButton": "அச்சிடு",
+    "shareButton": "24 மணி இணைப்பு",
+    "tabGroupLabel": "அறிக்கை கால தாவல்கள்",
+    "previousPeriod": "முந்தைய காலம்",
+    "nextPeriod": "அடுத்த காலம்",
+    "filtersButton": "வடிகட்டி & பார்வைகள்",
+    "presets": {
+      "this_month": "இந்த மாதம்",
+      "last_month": "கடந்த மாதம்",
+      "last_7_days": "கடந்த 7 நாட்கள்",
+      "last_30_days": "கடந்த 30 நாட்கள்",
+      "last_6_months": "கடந்த 6 மாதங்கள்"
+    },
+    "dateFromLabel": "தொடக்கத் தேதி",
+    "dateToLabel": "இறுதித் தேதி",
+    "txTypeFilterLabel": "பதிவு வகை",
+    "needWantFilterLabel": "தேவை / விருப்பம்",
+    "needWantAll": "அனைத்தும்",
+    "categoryFilterLabel": "வகைகள்",
+    "saveViewPlaceholder": "சேமிக்கும் பார்வையின் பெயர்...",
+    "saveViewButton": "பார்வையைச் சேமி",
+    "deleteSavedView": "சேமித்த பார்வையை நீக்கு",
+    "shareSectionTitle": "தற்காலிக பகிர்வு இணைப்பு (24 மணி நேரம்)",
+    "shareSectionHint": "24 மணி நேரத்தில் தானாகக் காலாவதியாகும் வாசிப்பு-மட்டும் இணைப்பு.",
+    "createShareLink": "24 மணி இணைப்பு உருவாக்கு",
+    "copyLink": "இணைப்பை நகலெடு",
+    "copiedLabel": "நகலெடுக்கப்பட்டது",
+    "shareRevoked": "ரத்து செய்யப்பட்டது",
+    "shareExpired": "காலாவதியானது",
+    "shareActiveUntil": "{date} UTC வரை செயல்பாட்டில்",
+    "revokeShare": "ரத்து செய்",
+    "swipeHint": "மொபைலில் விளக்கப்படங்களை ஸ்வைப் செய்யவும்",
+    "previousChart": "முந்தைய விளக்கப்படம்",
+    "nextChart": "அடுத்த விளக்கப்படம்",
+    "comparison": {
+      "previousWeekday": "கடந்த வார அதே நாள் ஒப்பீடு",
+      "previousWeek": "முந்தைய வார ஒப்பீடு",
+      "previousMonth": "முந்தைய மாத ஒப்பீடு"
+    },
+    "busiestDayLabel": "அதிக செலவான நாள்",
+    "dayTimelineTitle": "நாள் பதிவுகளின் காலவரிசை",
+    "cashflowBarsTitle": "வருமானம் மற்றும் செலவு",
+    "tapBarToDrillDown": "பொருந்தும் பதிவுகளைக் காண பாரைத் தட்டவும்",
+    "showLegend": "விளக்கத்தைக் காட்டு",
+    "hideLegend": "விளக்கத்தை மறை",
+    "drilldownTitle": "பொருந்தும் பதிவுகள்",
+    "tapSliceToDrillDown": "பொருந்தும் பதிவுகளைக் காண பகுதியைத் தட்டவும்",
+    "noExpensesInPeriod": "தேர்ந்தெடுத்த காலத்தில் செலவுகள் இல்லை.",
+    "cumulativeBudgetTitle": "மொத்த செலவு vs பட்ஜெட்",
+    "cumulativeSpendLabel": "கூட்டுச் செலவு",
+    "weekdayPatternTitle": "வார நாட்கள் செலவு முறை",
+    "top5ExpensesTitle": "முதல் 5 செலவுகள்",
+    "top10ExpensesTitle": "முதல் 10 செலவுகள்",
+    "goalProgressTitle": "இலக்கு முன்னேற்றம்",
+    "pivotTableTitle": "வகை × மாதம் பிவோட் அட்டவணை",
+    "pivotTableSubtitle": "அந்த வகை மற்றும் மாதப் பதிவுகளைப் பார்க்க தொகையைத் தட்டவும்.",
+    "pivotTotalColumn": "மொத்தம்",
+    "monthlyEmailSubject": "Money Manager மாதாந்திர அறிக்கை — {month}",
+    "monthlyEmailIntro": "{month} மாதத்திற்கான உங்கள் தானியங்கி நிதி சுருக்கம். வரைபடங்களுடன் PDF அறிக்கை இணைக்கப்பட்டுள்ளது.",
+    "topCategoryLabel": "முதன்மை செலவு வகை",
+    "monthlyEmailPdfNote": "உங்கள் மாதாந்திர அறிக்கை விருப்பத்தின்படி Money Manager பாதுகாப்பாக உருவாக்கியது.",
+    "settingsTitle": "அறிக்கை நிலையம் & மாதாந்திர PDF மின்னஞ்சல்",
+    "settingsSubtitle": "இயல்புநிலை தாவல், காலம், தெரியும் விளக்கப்படங்கள் மற்றும் முதல் தேதி காலை 9:00 மின்னஞ்சலை அமைக்கவும்.",
+    "settingsDefaultTab": "இயல்புநிலை அறிக்கை தாவல்",
+    "settingsDefaultRange": "இயல்புநிலை தேதி வரம்பு",
+    "settingsVisibleCharts": "தெரியும் விளக்கப்படங்கள்",
+    "chartToggleLabels": {
+      "overview": "வருமானம் vs செலவு பார்",
+      "category_breakdown": "வகை பிரிவு",
+      "needs_wants": "தேவை vs விருப்பம்",
+      "trend_6m": "6-மாத போக்கு",
+      "budget_pace": "கூட்டு செலவு vs பட்ஜெட்",
+      "weekday_pattern": "வார நாள் செலவு முறை",
+      "top_expenses": "முக்கிய செலவுகள்",
+      "pivot_table": "வகை × மாதம் பிவோட் அட்டவணை"
+    },
+    "settingsMonthlyEmailToggle": "மாதம் 1-ம் தேதி காலை 9:00 மணிக்கு PDF சுருக்க மின்னஞ்சல் அனுப்பு",
+    "settingsMonthlyEmailHint": "கடந்த மாதத்தின் PDF அறிக்கையை உங்கள் மொழியில் மின்னஞ்சலில் இணைத்து அனுப்பும்.",
+    "sendTestEmailButton": "சோதனை அறிக்கையை இப்போதே அனுப்பு",
+    "sendTestEmailSuccess": "சோதனை மாதாந்திர PDF அறிக்கை உங்கள் மின்னஞ்சலுக்கு அனுப்பப்பட்டது.",
+    "sendTestEmailMissingKey": "மின்னஞ்சல்களை இயக்க RESEND_API_KEY அமைக்கப்பட வேண்டும்.",
+    "sendTestEmailError": "இப்போது சோதனை மின்னஞ்சலை அனுப்ப முடியவில்லை."
+  },
+  "calendar": {
+    "title": "செலவு நாட்காட்டி & மீட்பு",
+    "subtitle": "தினசரி செலவு வெப்பப்படம், விடுபட்ட நாட்களின் நினைவூட்டல் மற்றும் விரைவான பதிவு.",
+    "summaryLabel": "நாட்காட்டி சுருக்கம்",
+    "currentStreakLabel": "பதிவு தொடர்ச்சி",
+    "daysUnit": "நாட்கள்",
+    "missedDaysLabel": "விடுபட்ட நாட்கள் (30 நா)",
+    "monthSpendLabel": "இந்த மாத மொத்த செலவு",
+    "prevMonth": "முந்தைய மாதம்",
+    "nextMonth": "அடுத்த மாதம்",
+    "heatLow": "குறைவு",
+    "heatHigh": "அதிகம்",
+    "missedLegend": "பூர்த்தி தேவை",
+    "selectedDayTitle": "தேர்ந்தெடுத்த நாள்",
+    "addForSelectedDay": "இந்த நாளுக்குப் பதிவு சேர்க்கவும்",
+    "noEntriesForDay": "இந்த நாளில் பதிவுகள் எதுவும் இல்லை."
   }
 }

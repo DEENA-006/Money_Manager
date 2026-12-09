@@ -9,9 +9,9 @@ import {
   ChevronLeft,
   ChevronRight,
   Flame,
-  LoaderCircle,
   Plus,
   RotateCcw,
+  X,
 } from "lucide-react";
 import { APP_CONFIG } from "@/config/app";
 import { getLocalDateKeyInTimezone } from "@/lib/datetime/timezone";
@@ -25,7 +25,12 @@ import {
   buildCatchUpMonthGrid,
   computeStreakAndMissedDays,
 } from "@/lib/streak/calendar";
-import type { LocalSettings, LocalTransaction } from "@/lib/offline/db";
+import type {
+  LocalCategory,
+  LocalSettings,
+  LocalShortcut,
+  LocalTransaction,
+} from "@/lib/offline/db";
 import {
   saveTransactionOfflineFirst,
   toggleNoSpendingDayOfflineFirst,
@@ -37,9 +42,12 @@ import { useSync } from "@/components/providers/sync-provider";
 import { AppShell } from "@/components/layout/app-shell";
 import { MemberFilterBar } from "@/components/household/member-filter-bar";
 import { TransactionItemRow } from "@/components/transactions/transaction-item-row";
-import { EditTransactionModal } from "@/components/transactions/edit-transaction-modal";
 import { FloatingAddButton } from "@/components/transactions/floating-add-button";
-import { QuickAddSheet } from "@/components/transactions/quick-add-sheet";
+import {
+  LazyEditTransactionModal,
+  LazyQuickAddSheet,
+} from "@/components/transactions/lazy-overlays";
+import { TodaySkeleton } from "@/components/ui/skeletons";
 import { cn } from "@/lib/utils";
 
 export function TodayClient({
@@ -48,14 +56,24 @@ export function TodayClient({
   displayName = null,
   initialSettings,
   hasHousehold,
+  initialCategories,
+  initialShortcuts,
+  initialTransactions,
 }: {
   userId: string;
   userEmail: string | null;
   displayName?: string | null;
   initialSettings: LocalSettings | null;
   hasHousehold: boolean;
+  initialCategories?: LocalCategory[];
+  initialShortcuts?: LocalShortcut[];
+  initialTransactions?: LocalTransaction[];
 }) {
-  const workspace = useWorkspaceData(userId, initialSettings);
+  const workspace = useWorkspaceData(userId, initialSettings, null, null, {
+    categories: initialCategories,
+    shortcuts: initialShortcuts,
+    transactions: initialTransactions,
+  });
 
   return (
     <AppShell
@@ -235,7 +253,7 @@ function TodayBody({
   );
 
   const handleToggleNoSpending = async (dateStr: string, enable: boolean) => {
-    await toggleNoSpendingDayOfflineFirst(userId, dateStr, enable);
+    const prevLogs = workspace.dailyLogs;
     if (enable) {
       workspace.setDailyLogs((prev) => [
         ...prev.filter((d) => d.log_date !== dateStr),
@@ -250,7 +268,12 @@ function TodayBody({
     } else {
       workspace.setDailyLogs((prev) => prev.filter((d) => d.log_date !== dateStr));
     }
-    await refreshSyncState();
+    try {
+      await toggleNoSpendingDayOfflineFirst(userId, dateStr, enable);
+      await refreshSyncState();
+    } catch {
+      workspace.setDailyLogs(prevLogs);
+    }
   };
 
   const handleSaveEdit = async (
@@ -281,12 +304,17 @@ function TodayBody({
   };
 
   const handleDeleteTx = async (tx: LocalTransaction) => {
-    await updateOrDeleteTransactionOfflineFirst(userId, tx, {
-      deleted_at: new Date().toISOString(),
-    });
+    const prevTxs = workspace.transactions;
     workspace.setTransactions((prev) => prev.filter((row) => row.id !== tx.id));
-    await refreshSyncState();
     setToast({ message: t("today.deletedToast"), undoDeleteTx: tx });
+    try {
+      await updateOrDeleteTransactionOfflineFirst(userId, tx, {
+        deleted_at: new Date().toISOString(),
+      });
+      await refreshSyncState();
+    } catch {
+      workspace.setTransactions(prevTxs);
+    }
   };
 
   const handleUndoDelete = async (tx: LocalTransaction) => {
@@ -333,14 +361,7 @@ function TodayBody({
   };
 
   if (workspace.loading) {
-    return (
-      <div className="flex min-h-48 items-center justify-center rounded-3xl border border-border bg-card p-6">
-        <LoaderCircle
-          className="size-6 text-primary motion-safe:animate-spin"
-          aria-hidden="true"
-        />
-      </div>
-    );
+    return <TodaySkeleton />;
   }
 
   if (workspace.error) {
@@ -380,7 +401,7 @@ function TodayBody({
 
           <Link
             href="/add"
-            className="btn-gold-gradient inline-flex min-h-11 items-center gap-1.5 rounded-2xl px-4 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="btn-brand-primary inline-flex min-h-11 items-center gap-1.5 rounded-2xl px-4 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Plus className="size-4" aria-hidden="true" />
             <span>{t("today.quickAddCta")}</span>
@@ -391,18 +412,28 @@ function TodayBody({
       {toast && (
         <div
           role="status"
-          className="flex items-center justify-between gap-3 rounded-2xl border border-primary/30 bg-accent px-4 py-3 text-xs font-medium text-accent-foreground"
+          className="mm-overlay-enter flex items-center justify-between gap-2 rounded-2xl border border-primary/30 bg-accent px-4 py-3 text-xs font-medium text-accent-foreground"
         >
-          <span>{toast.message}</span>
-          {toast.undoDeleteTx && (
+          <span className="min-w-0 flex-1">{toast.message}</span>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {toast.undoDeleteTx && (
+              <button
+                type="button"
+                onClick={() => void handleUndoDelete(toast.undoDeleteTx!)}
+                className="min-h-9 cursor-pointer rounded-lg bg-card px-3 text-xs font-semibold text-foreground"
+              >
+                {t("common.undo")}
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => void handleUndoDelete(toast.undoDeleteTx!)}
-              className="min-h-9 cursor-pointer rounded-lg bg-card px-3 text-xs font-semibold text-foreground"
+              aria-label={t("common.dismiss")}
+              onClick={() => setToast(null)}
+              className="hit-extend flex size-8 cursor-pointer items-center justify-center rounded-lg text-muted-foreground hover:bg-card hover:text-foreground"
             >
-              {t("common.undo")}
+              <X className="size-3.5" aria-hidden="true" />
             </button>
-          )}
+          </div>
         </div>
       )}
 
@@ -584,7 +615,7 @@ function TodayBody({
             <div className="flex flex-wrap gap-2">
               <Link
                 href={`/add?date=${selectedPastDate}`}
-                className="btn-gold-gradient inline-flex min-h-11 items-center gap-1.5 rounded-xl px-3.5 text-xs font-semibold"
+                className="btn-brand-primary inline-flex min-h-11 items-center gap-1.5 rounded-xl px-3.5 text-xs font-semibold"
               >
                 <Plus className="size-3.5" aria-hidden="true" />
                 <span>{t("today.addForDay", { date: selectedPastDate })}</span>
@@ -608,7 +639,7 @@ function TodayBody({
       </section>
 
       {editingTx && (
-        <EditTransactionModal
+        <LazyEditTransactionModal
           transaction={editingTx}
           categories={workspace.categories}
           hasHousehold={hasHousehold}
@@ -618,7 +649,7 @@ function TodayBody({
       )}
 
       <FloatingAddButton onClick={() => setSheetOpen(true)} />
-      <QuickAddSheet
+      <LazyQuickAddSheet
         open={sheetOpen}
         onClose={() => setSheetOpen(false)}
         userId={userId}
@@ -627,7 +658,12 @@ function TodayBody({
         shortcuts={workspace.shortcuts}
         transactions={workspace.transactions}
         hasHousehold={hasHousehold}
-        onTransactionSaved={(tx) => workspace.setTransactions((prev) => [tx, ...prev])}
+        onTransactionSaved={(tx) =>
+          workspace.setTransactions((prev) => [
+            tx,
+            ...prev.filter((row) => row.id !== tx.id),
+          ])
+        }
         onTransactionRemoved={(id) =>
           workspace.setTransactions((prev) => prev.filter((r) => r.id !== id))
         }

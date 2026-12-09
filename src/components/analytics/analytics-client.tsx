@@ -73,7 +73,7 @@ import { PeriodControls } from "@/components/analytics/period-controls";
 import { NeedsWantsCard } from "@/components/analytics/needs-wants-card";
 import { MemberFilterBar } from "@/components/household/member-filter-bar";
 import { FloatingAddButton } from "@/components/transactions/floating-add-button";
-import { QuickAddSheet } from "@/components/transactions/quick-add-sheet";
+import { LazyQuickAddSheet } from "@/components/transactions/lazy-overlays";
 import { cn } from "@/lib/utils";
 
 export interface AnalyticsClientProps {
@@ -469,12 +469,26 @@ export function AnalyticsClient({
               {t("analytics.subtitle")}
             </p>
           </div>
-          <Link
-            href={historyLink}
-            className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl border border-border bg-card px-4 text-xs font-semibold text-foreground hover:bg-muted"
-          >
-            <span>{t("analytics.openMatchingHistory")}</span>
-          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/reports"
+              className="btn-brand-primary inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl px-4 text-xs font-semibold"
+            >
+              <span>{t("nav.reports")}</span>
+            </Link>
+            <Link
+              href="/calendar"
+              className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl border border-border bg-card px-4 text-xs font-semibold text-foreground hover:bg-muted"
+            >
+              <span>{t("nav.calendar")}</span>
+            </Link>
+            <Link
+              href={historyLink}
+              className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl border border-border bg-card px-4 text-xs font-semibold text-foreground hover:bg-muted"
+            >
+              <span>{t("analytics.openMatchingHistory")}</span>
+            </Link>
+          </div>
         </div>
 
         {/* Shared Period Switcher + Household Member Filter */}
@@ -1383,7 +1397,7 @@ export function AnalyticsClient({
 
       <FloatingAddButton onClick={() => setSheetOpen(true)} />
 
-      <QuickAddSheet
+      <LazyQuickAddSheet
         open={sheetOpen}
         onClose={() => setSheetOpen(false)}
         userId={userId}

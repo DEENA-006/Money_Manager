@@ -4,7 +4,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { Fingerprint, KeyRound, Lock, LogOut, ShieldAlert } from "lucide-react";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
-import { base64UrlToUint8Array, uint8ArrayToBase64Url } from "@/lib/security/webauthn";
+import { base64UrlToUint8Array, uint8ArrayToBase64Url } from "@/lib/security/base64url";
 import { useI18n } from "@/components/providers/i18n-provider";
 
 interface AppLockGateProps {

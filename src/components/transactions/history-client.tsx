@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Filter, LoaderCircle, RotateCcw, Search, Upload, X } from "lucide-react";
+import { Filter, RotateCcw, Search, Upload, X } from "lucide-react";
 import { APP_CONFIG } from "@/config/app";
 import { getLocalDateKeyInTimezone } from "@/lib/datetime/timezone";
 import { resolveCategoryLabel } from "@/lib/categories/defaults";
@@ -23,10 +23,13 @@ import { useSync } from "@/components/providers/sync-provider";
 import { AppShell } from "@/components/layout/app-shell";
 import { MemberFilterBar } from "@/components/household/member-filter-bar";
 import { TransactionItemRow } from "@/components/transactions/transaction-item-row";
-import { EditTransactionModal } from "@/components/transactions/edit-transaction-modal";
 import { FloatingAddButton } from "@/components/transactions/floating-add-button";
-import { QuickAddSheet } from "@/components/transactions/quick-add-sheet";
+import {
+  LazyEditTransactionModal,
+  LazyQuickAddSheet,
+} from "@/components/transactions/lazy-overlays";
 import { ExportCard } from "@/components/export/export-card";
+import { HistorySkeleton } from "@/components/ui/skeletons";
 
 const PAGE_SIZE = 25;
 
@@ -622,12 +625,7 @@ function HistoryBody({
           </button>
         </div>
       ) : loadingPage && items.length === 0 ? (
-        <div className="flex min-h-48 items-center justify-center rounded-3xl border border-border bg-card p-6">
-          <LoaderCircle
-            className="size-6 text-primary motion-safe:animate-spin"
-            aria-hidden="true"
-          />
-        </div>
+        <HistorySkeleton compact />
       ) : items.length === 0 ? (
         <div className="rounded-3xl border border-dashed border-border bg-card/70 p-6 text-center">
           <p className="text-sm font-semibold">{t("history.emptyTitle")}</p>
@@ -660,13 +658,9 @@ function HistoryBody({
 
           <div ref={sentinelRef} className="flex justify-center py-2">
             {loadingPage ? (
-              <p className="flex items-center gap-2 text-xs text-muted-foreground">
-                <LoaderCircle
-                  className="size-4 motion-safe:animate-spin"
-                  aria-hidden="true"
-                />
-                <span>{t("history.loadingMore")}</span>
-              </p>
+              <div className="w-full">
+                <HistorySkeleton compact />
+              </div>
             ) : hasMore ? (
               <button
                 type="button"
@@ -691,7 +685,7 @@ function HistoryBody({
       />
 
       {editingTx && (
-        <EditTransactionModal
+        <LazyEditTransactionModal
           transaction={editingTx}
           categories={workspace.categories}
           hasHousehold={hasHousehold}
@@ -701,7 +695,7 @@ function HistoryBody({
       )}
 
       <FloatingAddButton onClick={() => setSheetOpen(true)} />
-      <QuickAddSheet
+      <LazyQuickAddSheet
         open={sheetOpen}
         onClose={() => setSheetOpen(false)}
         userId={userId}

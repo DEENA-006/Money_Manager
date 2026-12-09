@@ -33,6 +33,12 @@ export default async function ComingSoonPage({
   if (feature === "balance") {
     redirect("/balance");
   }
+  if (feature === "reports") {
+    redirect("/reports");
+  }
+  if (feature === "calendar") {
+    redirect("/calendar");
+  }
 
   const ctx = await getAuthenticatedAppContext();
 

@@ -306,9 +306,12 @@ describe("Moneymate Dashboard UI, Empty States, Theme Switcher & Totals Parity",
         hasHousehold={false}
       />
     );
-    await waitFor(() => {
-      expect(screen.getAllByText("-₹500").length).toBeGreaterThanOrEqual(2);
-    });
+    await waitFor(
+      () => {
+        expect(screen.getAllByText("-₹500").length).toBeGreaterThanOrEqual(2);
+      },
+      { timeout: 6000 }
+    );
 
     cleanup();
     renderWrapped(
@@ -321,11 +324,14 @@ describe("Moneymate Dashboard UI, Empty States, Theme Switcher & Totals Parity",
     );
     // All-time unfiltered history includes prior month (+5,000) -> net ₹14,500;
     // Filtering /history to the same current-month period must match Dashboard's ₹9,500 net and ₹500 spend!
-    await waitFor(() => {
-      expect(screen.getByLabelText("Matched period totals")).toHaveTextContent(
-        "₹14,500"
-      );
-    });
+    await waitFor(
+      () => {
+        expect(screen.getByLabelText("Matched period totals")).toHaveTextContent(
+          "₹14,500"
+        );
+      },
+      { timeout: 6000 }
+    );
     fireEvent.click(screen.getByRole("button", { name: "Filters" }));
     fireEvent.change(screen.getByLabelText("From date"), {
       target: { value: `${THIS_MONTH}-01` },

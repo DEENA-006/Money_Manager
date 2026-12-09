@@ -1,11 +1,18 @@
 "use client";
 
 import * as React from "react";
-import { LoaderCircle } from "lucide-react";
 import { useWorkspaceData } from "@/lib/offline/use-workspace-data";
-import type { LocalSettings } from "@/lib/offline/db";
+import type {
+  LocalCategory,
+  LocalSettings,
+  LocalShortcut,
+  LocalTransaction,
+} from "@/lib/offline/db";
 import { AppShell } from "@/components/layout/app-shell";
 import { QuickAddForm } from "@/components/transactions/quick-add-form";
+import { QuickAddSkeleton } from "@/components/ui/skeletons";
+
+const emptySubscribe = () => () => {};
 
 interface QuickAddClientProps {
   userId: string;
@@ -13,6 +20,9 @@ interface QuickAddClientProps {
   initialSettings: LocalSettings | null;
   hasHousehold: boolean;
   initialDate?: string | null;
+  initialCategories?: LocalCategory[];
+  initialShortcuts?: LocalShortcut[];
+  initialTransactions?: LocalTransaction[];
 }
 
 export function QuickAddClient({
@@ -21,8 +31,20 @@ export function QuickAddClient({
   initialSettings,
   hasHousehold,
   initialDate,
+  initialCategories,
+  initialShortcuts,
+  initialTransactions,
 }: QuickAddClientProps) {
-  const workspace = useWorkspaceData(userId, initialSettings);
+  const isHydrated = React.useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false
+  );
+  const workspace = useWorkspaceData(userId, initialSettings, null, null, {
+    categories: initialCategories,
+    shortcuts: initialShortcuts,
+    transactions: initialTransactions,
+  });
 
   return (
     <AppShell
@@ -31,13 +53,8 @@ export function QuickAddClient({
       timezone={workspace.settings?.timezone ?? initialSettings?.timezone ?? null}
       serverPalette={workspace.settings?.palette ?? initialSettings?.palette ?? null}
     >
-      {workspace.loading ? (
-        <div className="flex min-h-48 items-center justify-center rounded-3xl border border-border bg-card p-6">
-          <LoaderCircle
-            className="size-6 text-primary motion-safe:animate-spin"
-            aria-hidden="true"
-          />
-        </div>
+      {!isHydrated || workspace.loading ? (
+        <QuickAddSkeleton />
       ) : (
         <QuickAddForm
           mode="page"
@@ -49,7 +66,10 @@ export function QuickAddClient({
           hasHousehold={hasHousehold}
           initialDate={initialDate}
           onTransactionSaved={(tx) =>
-            workspace.setTransactions((prev) => [tx, ...prev])
+            workspace.setTransactions((prev) => [
+              tx,
+              ...prev.filter((row) => row.id !== tx.id),
+            ])
           }
           onTransactionRemoved={(id) =>
             workspace.setTransactions((prev) => prev.filter((row) => row.id !== id))

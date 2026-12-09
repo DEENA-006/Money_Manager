@@ -2,7 +2,8 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Check, LoaderCircle, Send, ShieldCheck } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Check, LoaderCircle, Lock, Send, ShieldCheck, Users } from "lucide-react";
 import { APP_CONFIG, SUPPORTED_LOCALES, type AppLocale } from "@/config/app";
 import { LOCALE_LABELS } from "@/lib/i18n";
 import { SUPPORTED_CURRENCIES, type NumberFormatMode } from "@/lib/format/currency";
@@ -10,8 +11,21 @@ import { COMMON_TIMEZONES, getLocalDateKeyInTimezone } from "@/lib/datetime/time
 import { getLocalDb, type LocalSettings } from "@/lib/offline/db";
 import { savePaletteOfflineFirst } from "@/lib/offline/palette-sync";
 import { useWorkspaceData } from "@/lib/offline/use-workspace-data";
+import {
+  MOTION_PREFERENCE_OPTIONS,
+  useMotion,
+  type MotionPreference,
+} from "@/lib/motion";
 import { useSync } from "@/components/providers/sync-provider";
 import { settingsPatchSchema } from "@/lib/validation/phase1";
+import {
+  REPORT_CHART_IDS,
+  REPORT_DEFAULT_RANGE_VALUES,
+  REPORT_TAB_VALUES,
+  type ReportChartId,
+  type ReportDefaultRange,
+  type ReportTab,
+} from "@/lib/validation/phase8";
 import { useI18n } from "@/components/providers/i18n-provider";
 import {
   useTheme,
@@ -23,8 +37,7 @@ import { AppShell } from "@/components/layout/app-shell";
 import { CategoryManager } from "@/components/categories/category-manager";
 import { PushPermissionCard } from "@/components/notifications/push-permission-card";
 import { ExportCard } from "@/components/export/export-card";
-import { SecuritySection } from "@/components/security/security-section";
-import { HouseholdSection } from "@/components/household/household-section";
+import { SettingsCategoriesSkeleton } from "@/components/ui/skeletons";
 
 type WeekdayOption =
   "sunday" | "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday";
@@ -45,16 +58,30 @@ export function SettingsClient({
   initialSettings,
   telegramFeatureEnabled = false,
   telegramBotUsername = null,
-  canResetPinViaReauth = false,
 }: {
   userId: string;
   userEmail: string | null;
   initialSettings: LocalSettings | null;
   telegramFeatureEnabled?: boolean;
   telegramBotUsername?: string | null;
-  canResetPinViaReauth?: boolean;
 }) {
+  const router = useRouter();
   const workspace = useWorkspaceData(userId, initialSettings);
+
+  React.useEffect(() => {
+    const redirectLegacyHash = () => {
+      const hash = window.location.hash;
+      const search = window.location.search;
+      if (hash === "#security") {
+        router.replace(`/security${search}`);
+      } else if (hash === "#household") {
+        router.replace(`/household${search}`);
+      }
+    };
+    redirectLegacyHash();
+    window.addEventListener("hashchange", redirectLegacyHash);
+    return () => window.removeEventListener("hashchange", redirectLegacyHash);
+  }, [router]);
 
   return (
     <AppShell
@@ -70,7 +97,6 @@ export function SettingsClient({
         workspace={workspace}
         telegramFeatureEnabled={telegramFeatureEnabled}
         telegramBotUsername={telegramBotUsername}
-        canResetPinViaReauth={canResetPinViaReauth}
       />
     </AppShell>
   );
@@ -83,7 +109,6 @@ function SettingsBody({
   workspace,
   telegramFeatureEnabled,
   telegramBotUsername,
-  canResetPinViaReauth,
 }: {
   userId: string;
   userEmail: string | null;
@@ -91,10 +116,11 @@ function SettingsBody({
   workspace: ReturnType<typeof useWorkspaceData>;
   telegramFeatureEnabled: boolean;
   telegramBotUsername: string | null;
-  canResetPinViaReauth: boolean;
 }) {
   const { locale, setLocale, t } = useI18n();
   const { theme, setTheme, palette, setPalette, textSize, setTextSize } = useTheme();
+  const { preference: motionPreference, setPreference: setMotionPreference } =
+    useMotion();
   const { isOnline } = useSync();
 
   const effective = workspace.settings ?? initialSettings;
@@ -166,6 +192,23 @@ function SettingsBody({
   const [unusualAlertsPushEnabled, setUnusualAlertsPushEnabled] = React.useState(
     effective?.unusual_alerts_push_enabled ?? true
   );
+  const [reportDefaultTab, setReportDefaultTab] = React.useState<ReportTab>(
+    effective?.report_default_tab ?? "month"
+  );
+  const [reportDefaultRange, setReportDefaultRange] =
+    React.useState<ReportDefaultRange>(effective?.report_default_range ?? "this_month");
+  const [reportVisibleCharts, setReportVisibleCharts] = React.useState<string[]>(
+    effective?.report_visible_charts?.length
+      ? effective.report_visible_charts
+      : [...REPORT_CHART_IDS]
+  );
+  const [monthlyReportEmailEnabled, setMonthlyReportEmailEnabled] = React.useState(
+    effective?.monthly_report_email_enabled ?? false
+  );
+  const [testEmailBusy, setTestEmailBusy] = React.useState(false);
+  const [testEmailStatus, setTestEmailStatus] = React.useState<
+    "idle" | "sent" | "missing_key" | "error"
+  >("idle");
   const [telegramLinked, setTelegramLinked] = React.useState(
     effective?.telegram_linked ?? false
   );
@@ -228,6 +271,10 @@ function SettingsBody({
       unusual_alerts_enabled: unusualAlertsEnabled,
       unusual_alert_sensitivity: unusualAlertSensitivity,
       unusual_alerts_push_enabled: unusualAlertsPushEnabled,
+      report_default_tab: reportDefaultTab,
+      report_default_range: reportDefaultRange,
+      report_visible_charts: reportVisibleCharts,
+      monthly_report_email_enabled: monthlyReportEmailEnabled,
       monthly_income: monthlyIncome.trim() || null,
       monthly_savings_goal: savingsGoal.trim() || null,
     });
@@ -478,6 +525,28 @@ function SettingsBody({
                 </option>
               ))}
             </select>
+          </div>
+
+          <div className="min-w-0">
+            <label htmlFor="set-animations" className="mb-1 block text-xs font-medium">
+              {t("settings.animationsLabel")}
+            </label>
+            <select
+              id="set-animations"
+              data-testid="settings-animations-select"
+              value={motionPreference}
+              onChange={(e) => setMotionPreference(e.target.value as MotionPreference)}
+              className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm"
+            >
+              {MOTION_PREFERENCE_OPTIONS.map((opt) => (
+                <option key={opt} value={opt}>
+                  {t(`settings.animationOptions.${opt}`)}
+                </option>
+              ))}
+            </select>
+            <p className="mt-1 text-[11px] leading-snug text-muted-foreground">
+              {t("settings.animationsHint")}
+            </p>
           </div>
 
           <div className="min-w-0">
@@ -773,6 +842,158 @@ function SettingsBody({
                 </span>
               </label>
             </div>
+
+            <div id="reports" className="space-y-3 border-t border-border/70 pt-3">
+              <div>
+                <p className="text-xs font-semibold text-foreground">
+                  {t("reports.settingsTitle")}
+                </p>
+                <p className="text-[11px] text-muted-foreground">
+                  {t("reports.settingsSubtitle")}
+                </p>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label
+                    htmlFor="set-rep-tab"
+                    className="mb-1 block text-xs font-medium"
+                  >
+                    {t("reports.settingsDefaultTab")}
+                  </label>
+                  <select
+                    id="set-rep-tab"
+                    value={reportDefaultTab}
+                    onChange={(e) => setReportDefaultTab(e.target.value as ReportTab)}
+                    className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm"
+                  >
+                    {REPORT_TAB_VALUES.map((mode) => (
+                      <option key={mode} value={mode}>
+                        {t(`analytics.modes.${mode}`)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="set-rep-range"
+                    className="mb-1 block text-xs font-medium"
+                  >
+                    {t("reports.settingsDefaultRange")}
+                  </label>
+                  <select
+                    id="set-rep-range"
+                    value={reportDefaultRange}
+                    onChange={(e) =>
+                      setReportDefaultRange(e.target.value as ReportDefaultRange)
+                    }
+                    className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm"
+                  >
+                    {REPORT_DEFAULT_RANGE_VALUES.map((rng) => (
+                      <option key={rng} value={rng}>
+                        {t(`reports.presets.${rng}`)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <p className="text-xs font-medium text-foreground">
+                  {t("reports.settingsVisibleCharts")}
+                </p>
+                <div className="grid gap-1.5 sm:grid-cols-2">
+                  {REPORT_CHART_IDS.map((chartId: ReportChartId) => {
+                    const checked = reportVisibleCharts.includes(chartId);
+                    return (
+                      <label
+                        key={chartId}
+                        className="flex min-h-9 cursor-pointer items-center gap-2 text-xs text-foreground"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) =>
+                            setReportVisibleCharts((prev) =>
+                              e.target.checked
+                                ? [...new Set([...prev, chartId])]
+                                : prev.filter((c) => c !== chartId)
+                            )
+                          }
+                          className="size-4 accent-primary"
+                        />
+                        <span>{t(`reports.chartToggleLabels.${chartId}`)}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <label className="flex min-h-11 cursor-pointer items-start gap-2.5 text-xs font-medium">
+                <input
+                  type="checkbox"
+                  checked={monthlyReportEmailEnabled}
+                  onChange={(e) => setMonthlyReportEmailEnabled(e.target.checked)}
+                  data-testid="monthly-report-email-toggle"
+                  className="mt-0.5 size-4 accent-primary"
+                />
+                <span className="space-y-0.5">
+                  <span className="block text-foreground">
+                    {t("reports.settingsMonthlyEmailToggle")}
+                  </span>
+                  <span className="block text-[11px] font-normal text-muted-foreground">
+                    {t("reports.settingsMonthlyEmailHint")}
+                  </span>
+                </span>
+              </label>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={testEmailBusy}
+                  data-testid="send-test-report-btn"
+                  onClick={async () => {
+                    setTestEmailBusy(true);
+                    setTestEmailStatus("idle");
+                    try {
+                      const res = await fetch("/api/reports/test-email", {
+                        method: "POST",
+                      });
+                      if (res.ok) {
+                        setTestEmailStatus("sent");
+                      } else if (res.status === 503) {
+                        setTestEmailStatus("missing_key");
+                      } else {
+                        setTestEmailStatus("error");
+                      }
+                    } catch {
+                      setTestEmailStatus("error");
+                    } finally {
+                      setTestEmailBusy(false);
+                    }
+                  }}
+                  className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-border bg-card px-4 text-xs font-semibold hover:bg-muted disabled:opacity-50"
+                >
+                  <span>{t("reports.sendTestEmailButton")}</span>
+                </button>
+                {testEmailStatus === "sent" && (
+                  <span role="status" className="text-xs font-medium text-income">
+                    {t("reports.sendTestEmailSuccess")}
+                  </span>
+                )}
+                {testEmailStatus === "missing_key" && (
+                  <span role="alert" className="text-xs font-medium text-expense">
+                    {t("reports.sendTestEmailMissingKey")}
+                  </span>
+                )}
+                {testEmailStatus === "error" && (
+                  <span role="alert" className="text-xs font-medium text-expense">
+                    {t("reports.sendTestEmailError")}
+                  </span>
+                )}
+              </div>
+            </div>
           </div>
         </div>
 
@@ -943,12 +1164,7 @@ function SettingsBody({
         </div>
 
         {workspace.loading ? (
-          <div className="flex min-h-32 items-center justify-center">
-            <LoaderCircle
-              className="size-5 text-primary motion-safe:animate-spin"
-              aria-hidden="true"
-            />
-          </div>
+          <SettingsCategoriesSkeleton />
         ) : (
           <CategoryManager
             categories={workspace.categories}
@@ -965,14 +1181,36 @@ function SettingsBody({
         todayDate={getLocalDateKeyInTimezone(new Date(), timezone)}
       />
 
-      <SecuritySection
-        userId={userId}
-        userEmail={userEmail}
-        workspace={workspace}
-        canResetPinViaReauth={canResetPinViaReauth}
-      />
-
-      <HouseholdSection userId={userId} workspace={workspace} currency={currency} />
+      <section
+        data-testid="settings-more-pages-card"
+        aria-label={t("settings.moreToolsTitle")}
+        className="card-soft-surface space-y-3 rounded-3xl bg-card p-4 sm:p-5"
+      >
+        <div>
+          <h2 className="text-base font-semibold text-foreground">
+            {t("settings.moreToolsTitle")}
+          </h2>
+          <p className="text-xs text-muted-foreground">
+            {t("settings.moreToolsSubtitle")}
+          </p>
+        </div>
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          <Link
+            href="/security"
+            className="flex min-h-11 items-center gap-2.5 rounded-2xl border border-border bg-background px-4 py-3 text-sm font-semibold text-foreground transition-colors hover:bg-muted"
+          >
+            <Lock className="size-4 shrink-0 text-primary" aria-hidden="true" />
+            <span>{t("nav.security")}</span>
+          </Link>
+          <Link
+            href="/household"
+            className="flex min-h-11 items-center gap-2.5 rounded-2xl border border-border bg-background px-4 py-3 text-sm font-semibold text-foreground transition-colors hover:bg-muted"
+          >
+            <Users className="size-4 shrink-0 text-primary" aria-hidden="true" />
+            <span>{t("nav.household")}</span>
+          </Link>
+        </div>
+      </section>
     </div>
   );
 }

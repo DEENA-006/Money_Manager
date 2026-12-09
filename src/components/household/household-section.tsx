@@ -14,19 +14,25 @@ import {
 import type { HouseholdBundle } from "@/lib/household/context";
 import type { useWorkspaceData } from "@/lib/offline/use-workspace-data";
 import { useI18n } from "@/components/providers/i18n-provider";
+import { WidgetError, WidgetSkeleton } from "@/components/dashboard/shared-card-chrome";
+import { cn } from "@/lib/utils";
 
 export function HouseholdSection({
   userId,
   workspace,
   currency,
+  variant = "section",
 }: {
   userId: string;
   workspace: ReturnType<typeof useWorkspaceData>;
   currency: string;
+  variant?: "section" | "page";
 }) {
   const { t } = useI18n();
   const [bundle, setBundle] = React.useState<HouseholdBundle | null>(null);
   const [loading, setLoading] = React.useState(true);
+  const [loadError, setLoadError] = React.useState(false);
+  const [reloadNonce, setReloadNonce] = React.useState(0);
   const [busy, setBusy] = React.useState(false);
 
   const [newHouseholdName, setNewHouseholdName] = React.useState("");
@@ -43,20 +49,26 @@ export function HouseholdSection({
   React.useEffect(() => {
     let active = true;
     fetch("/api/household", { cache: "no-store" })
-      .then((res) => (res.ok ? res.json() : null))
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error("household"))))
       .then((data: HouseholdBundle | null) => {
-        if (active && data) {
+        if (!active) return;
+        if (data) {
+          setLoadError(false);
           applyBundle(data);
+        } else {
+          setLoadError(true);
         }
       })
-      .catch(() => {})
+      .catch(() => {
+        if (active) setLoadError(true);
+      })
       .finally(() => {
         if (active) setLoading(false);
       });
     return () => {
       active = false;
     };
-  }, [applyBundle]);
+  }, [applyBundle, reloadNonce]);
 
   const handleCreateHousehold = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -199,23 +211,32 @@ export function HouseholdSection({
     }
   };
 
+  const isPage = variant === "page";
+
   return (
     <section
       id="household"
-      aria-labelledby="household-section-heading"
-      className="card-gold-surface space-y-4 rounded-3xl bg-card p-4 sm:p-5"
+      aria-labelledby={isPage ? undefined : "household-section-heading"}
+      className={cn(
+        "space-y-4 bg-card",
+        isPage
+          ? "card-soft-surface w-full min-w-0 rounded-[18px] p-5 sm:p-6"
+          : "card-gold-surface rounded-3xl p-4 sm:p-5"
+      )}
     >
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <h2 id="household-section-heading" className="text-base font-semibold">
-            {t("household.title")}
-          </h2>
-          <p className="text-xs text-muted-foreground">{t("household.subtitle")}</p>
+      {!isPage && (
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h2 id="household-section-heading" className="text-base font-semibold">
+              {t("household.title")}
+            </h2>
+            <p className="text-xs text-muted-foreground">{t("household.subtitle")}</p>
+          </div>
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-accent text-accent-foreground">
+            <Users className="size-4" aria-hidden="true" />
+          </span>
         </div>
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-accent text-accent-foreground">
-          <Users className="size-4" aria-hidden="true" />
-        </span>
-      </div>
+      )}
 
       {errorMsg && (
         <p role="alert" className="text-xs font-medium text-expense">
@@ -256,7 +277,7 @@ export function HouseholdSection({
                     type="button"
                     disabled={busy}
                     onClick={() => void handleRespondInvite(inv.id, "accepted")}
-                    className="btn-gold-gradient min-h-9 cursor-pointer rounded-lg px-3 text-xs font-bold"
+                    className="btn-brand-primary min-h-9 cursor-pointer rounded-lg px-3 text-xs font-bold"
                   >
                     {t("household.acceptButton")}
                   </button>
@@ -276,7 +297,17 @@ export function HouseholdSection({
       )}
 
       {loading ? (
-        <p className="text-xs text-muted-foreground">{t("common.loading")}</p>
+        <WidgetSkeleton rows={3} />
+      ) : loadError && !bundle ? (
+        <WidgetError
+          message={t("household.loadError")}
+          retryLabel={t("common.retry")}
+          onRetry={() => {
+            setLoading(true);
+            setLoadError(false);
+            setReloadNonce((n) => n + 1);
+          }}
+        />
       ) : !bundle?.household ? (
         <form
           onSubmit={handleCreateHousehold}

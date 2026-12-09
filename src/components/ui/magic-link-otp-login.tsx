@@ -411,7 +411,7 @@ export function MagicLinkOtpLogin({
         <span className="flex min-w-0 items-center gap-2.5 text-sm font-semibold">
           <span
             aria-hidden="true"
-            className="btn-gold-gradient flex size-8 shrink-0 items-center justify-center rounded-xl"
+            className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground"
           >
             {logo ?? <KeyRound className="size-4" />}
           </span>
@@ -704,7 +704,7 @@ export function MagicLinkOtpLogin({
               <span
                 className={`flex size-5 items-center justify-center rounded-full text-[10px] font-semibold ${
                   active || done
-                    ? "btn-gold-gradient"
+                    ? "bg-primary text-primary-foreground"
                     : "bg-muted text-muted-foreground"
                 }`}
               >

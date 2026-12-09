@@ -1,15 +1,7 @@
 "use client";
 
 import * as React from "react";
-import {
-  LoaderCircle,
-  Pause,
-  Play,
-  Plus,
-  RefreshCw,
-  Trash2,
-  Pencil,
-} from "lucide-react";
+import { Pause, Play, Plus, RefreshCw, Trash2, Pencil } from "lucide-react";
 import { APP_CONFIG } from "@/config/app";
 import { getLocalDateKeyInTimezone } from "@/lib/datetime/timezone";
 import { formatCurrency } from "@/lib/format/currency";
@@ -21,6 +13,7 @@ import { useWorkspaceData } from "@/lib/offline/use-workspace-data";
 import { recurringRuleCreateSchema } from "@/lib/validation/phase1";
 import { useI18n } from "@/components/providers/i18n-provider";
 import { AppShell } from "@/components/layout/app-shell";
+import { RecurringSkeleton } from "@/components/ui/skeletons";
 
 export function RecurringClient({
   userId,
@@ -222,7 +215,9 @@ function RecurringBody({
           <button
             type="button"
             onClick={openNewForm}
-            className="btn-gold-gradient inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl px-4 text-xs font-semibold"
+            className={`${
+              showForm ? "btn-brand-primary" : "btn-gold-gradient"
+            } inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl px-4 text-xs font-semibold`}
           >
             <Plus className="size-4" aria-hidden="true" />
             <span>{t("recurring.newRule")}</span>
@@ -410,12 +405,7 @@ function RecurringBody({
       )}
 
       {workspace.loading ? (
-        <div className="flex min-h-40 items-center justify-center rounded-3xl border border-border bg-card p-6">
-          <LoaderCircle
-            className="size-6 text-primary motion-safe:animate-spin"
-            aria-hidden="true"
-          />
-        </div>
+        <RecurringSkeleton />
       ) : workspace.recurringRules.length === 0 ? (
         <div className="rounded-3xl border border-dashed border-border bg-card/70 p-6 text-center">
           <p className="text-sm font-semibold">{t("recurring.emptyTitle")}</p>

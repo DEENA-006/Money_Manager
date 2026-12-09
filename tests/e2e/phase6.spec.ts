@@ -151,24 +151,26 @@ test.describe("Phase 6 — Security, Backup, Privacy & Household API Protection"
     ).toBeVisible();
 
     await page.goto("/privacy", { waitUntil: "networkidle" });
-    await expect(page.locator("a[href='/settings#security']")).toBeVisible();
+    await expect(page.locator("a[href='/security']")).toBeVisible();
+
+    for (const protectedRoute of ["/security", "/household", "/settings"]) {
+      await page.goto(protectedRoute, { waitUntil: "networkidle" });
+      expect(page.url()).toMatch(/\/login/);
+    }
 
     expect(errors).toEqual([]);
   });
 
-  test("supports direct-URL lock gate, Security & Household tabs, and member filter totals parity when authenticated", async ({
+  test("supports /security, /household, Settings links, legacy hash redirects, More sheet, sidebar highlight & 360px-1536px layout", async ({
     page,
   }) => {
     const email = process.env.E2E_USER_EMAIL;
     const password = process.env.E2E_USER_PASSWORD;
     if (!email || !password) {
-      // Public/unauthenticated routes verified; confirm protected /settings redirects or stays safe
-      await page.goto("/settings", { waitUntil: "networkidle" });
-      expect(page.url()).toMatch(/\/(login|settings)/);
       return;
     }
 
-    test.setTimeout(120000);
+    test.setTimeout(150000);
     await page.goto("/login");
     await page.getByRole("button", { name: /Use email & password/i }).click();
     await page.getByLabel("Email address").fill(email);
@@ -179,18 +181,49 @@ test.describe("Phase 6 — Security, Backup, Privacy & Household API Protection"
     });
     if (page.url().includes("/onboarding")) return;
 
-    await page.goto("/settings#security", { waitUntil: "networkidle" });
-    await expect(page.locator("#security")).toBeVisible();
-    await expect(page.locator("#household")).toBeVisible();
+    // 1. Settings no longer contains full Security/Household sections, keeps compact card
+    await page.goto("/settings", { waitUntil: "networkidle" });
+    const moreCard = page.getByTestId("settings-more-pages-card");
+    await expect(moreCard).toBeVisible();
+    await expect(moreCard.locator("a[href='/security']")).toBeVisible();
+    await expect(moreCard.locator("a[href='/household']")).toBeVisible();
+    await expect(page.locator("#security")).toHaveCount(0);
+    await expect(page.locator("#household")).toHaveCount(0);
 
-    for (const vp of [
-      { width: 360, height: 800 },
-      { width: 768, height: 1024 },
-      { width: 1280, height: 820 },
-    ]) {
-      await page.setViewportSize(vp);
-      await page.waitForTimeout(120);
-      await assertCleanPage(page, vp.width);
+    // 2. Mobile More sheet includes /security and /household links
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.getByRole("button", { name: "More" }).click();
+    await expect(page.locator("[role='dialog'] a[href='/security']")).toBeVisible();
+    await expect(page.locator("[role='dialog'] a[href='/household']")).toBeVisible();
+    await page.getByRole("button", { name: /Close menu/i }).click();
+
+    // 3. Legacy hash bookmarks redirect seamlessly
+    await page.goto("/settings#security", { waitUntil: "networkidle" });
+    await page.waitForURL(/\/security$/, { timeout: 10000 });
+    await expect(page.getByTestId("security-page-root")).toBeVisible();
+
+    await page.goto("/settings#household", { waitUntil: "networkidle" });
+    await page.waitForURL(/\/household$/, { timeout: 10000 });
+    await expect(page.getByTestId("household-page-root")).toBeVisible();
+
+    // 4. Layout safety + active sidebar link highlight across 360px, 768px, 1280px, 1536px
+    for (const route of ["/security", "/household", "/settings"]) {
+      await page.goto(route, { waitUntil: "networkidle" });
+      await page.setViewportSize({ width: 1280, height: 820 });
+      await expect(page.locator(`aside a[href='${route}']`)).toHaveAttribute(
+        "aria-current",
+        "page"
+      );
+      for (const vp of [
+        { width: 360, height: 800 },
+        { width: 768, height: 1024 },
+        { width: 1280, height: 820 },
+        { width: 1536, height: 900 },
+      ]) {
+        await page.setViewportSize(vp);
+        await page.waitForTimeout(120);
+        await assertCleanPage(page, vp.width);
+      }
     }
   });
 });

@@ -1,13 +1,10 @@
 "use client";
 
 import * as React from "react";
-import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
+import dynamic from "next/dynamic";
 import type { AppLocale } from "@/config/app";
 import { formatCurrency, type NumberFormatMode } from "@/lib/format/currency";
-import type {
-  CategorySpendSlice,
-  ChartPatternKind,
-} from "@/lib/dashboard/aggregations";
+import type { CategorySpendSlice } from "@/lib/dashboard/aggregations";
 import { CategoryIcon } from "@/lib/categories/icons";
 import { useI18n } from "@/components/providers/i18n-provider";
 import {
@@ -30,15 +27,21 @@ interface MonthlySpendCardProps {
   titleOverride?: string;
 }
 
-function getPatternFill(
-  pattern: ChartPatternKind,
-  fallbackColor: string,
-  uid: string,
-  idx: number
-): string {
-  if (pattern === "solid") return fallbackColor;
-  return `url(#spend-pat-${uid}-${idx})`;
-}
+const LazyMonthlySpendDonut = dynamic(
+  () =>
+    import("@/components/charts/dashboard-recharts").then(
+      (mod) => mod.MonthlySpendDonutChart
+    ),
+  {
+    ssr: false,
+    loading: () => (
+      <div
+        aria-hidden="true"
+        className="size-40 rounded-full bg-muted/45 motion-safe:animate-pulse"
+      />
+    ),
+  }
+);
 
 export function MonthlySpendCard({
   loading,
@@ -53,7 +56,6 @@ export function MonthlySpendCard({
   titleOverride,
 }: MonthlySpendCardProps) {
   const { t } = useI18n();
-  const uid = React.useId().replace(/:/g, "");
   const hasSpend = slices.length > 0;
 
   return (
@@ -84,10 +86,7 @@ export function MonthlySpendCard({
           >
             {t("dashboard.addTransactionCta")}
           </button>
-          <FullWidthFooterLink
-            href="/coming-soon?feature=reports"
-            label={t("dashboard.viewFullReport")}
-          />
+          <FullWidthFooterLink href="/reports" label={t("dashboard.viewFullReport")} />
         </div>
       ) : (
         <div className="flex flex-1 flex-col justify-between">
@@ -106,100 +105,12 @@ export function MonthlySpendCard({
                 aria-label={t("dashboard.chartSummarySpend")}
                 className="relative h-40 w-40 shrink-0"
               >
-                <ResponsiveContainer
-                  width={160}
-                  height={160}
-                  minWidth={0}
-                  initialDimension={{ width: 160, height: 160 }}
-                >
-                  <PieChart>
-                    <defs>
-                      {slices.map((slice, idx) => (
-                        <pattern
-                          key={slice.categoryId}
-                          id={`spend-pat-${uid}-${idx}`}
-                          width="8"
-                          height="8"
-                          patternUnits="userSpaceOnUse"
-                          patternTransform={
-                            slice.pattern === "diagonal"
-                              ? "rotate(45)"
-                              : slice.pattern === "horizontal"
-                                ? "rotate(90)"
-                                : undefined
-                          }
-                        >
-                          <rect width="8" height="8" fill={slice.color} />
-                          {slice.pattern === "dots" ? (
-                            <circle
-                              cx="4"
-                              cy="4"
-                              r="1.4"
-                              fill="var(--card)"
-                              fillOpacity="0.45"
-                            />
-                          ) : slice.pattern === "cross" ? (
-                            <path
-                              d="M0 4h8M4 0v8"
-                              stroke="var(--card)"
-                              strokeOpacity="0.35"
-                              strokeWidth="1.3"
-                            />
-                          ) : (
-                            <line
-                              x1="0"
-                              y1="0"
-                              x2="0"
-                              y2="8"
-                              stroke="var(--card)"
-                              strokeOpacity="0.35"
-                              strokeWidth="2"
-                            />
-                          )}
-                        </pattern>
-                      ))}
-                    </defs>
-                    <Pie
-                      data={slices}
-                      dataKey="valueNumber"
-                      nameKey="label"
-                      cx="50%"
-                      cy="50%"
-                      innerRadius={46}
-                      outerRadius={68}
-                      paddingAngle={2}
-                      stroke="var(--card)"
-                      strokeWidth={2}
-                    >
-                      {slices.map((slice, idx) => (
-                        <Cell
-                          key={slice.categoryId}
-                          fill={getPatternFill(slice.pattern, slice.color, uid, idx)}
-                        />
-                      ))}
-                    </Pie>
-                    <Tooltip
-                      content={({ active, payload }) => {
-                        if (!active || !payload?.length) return null;
-                        const s = payload[0]?.payload as CategorySpendSlice | undefined;
-                        if (!s) return null;
-                        return (
-                          <div className="rounded-xl border border-border bg-card px-3 py-1.5 text-xs shadow-md">
-                            <p className="font-semibold text-foreground">{s.label}</p>
-                            <p className="font-mono font-semibold text-primary tabular-nums">
-                              {formatCurrency(s.amountDecimal, {
-                                currency,
-                                numberFormat,
-                                locale,
-                              })}{" "}
-                              ({s.percentage}%)
-                            </p>
-                          </div>
-                        );
-                      }}
-                    />
-                  </PieChart>
-                </ResponsiveContainer>
+                <LazyMonthlySpendDonut
+                  slices={slices}
+                  currency={currency}
+                  numberFormat={numberFormat}
+                  locale={locale}
+                />
 
                 <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-2 text-center">
                   <span className="max-w-[78px] truncate font-mono text-xs font-bold text-foreground tabular-nums">
@@ -253,10 +164,7 @@ export function MonthlySpendCard({
             </div>
           </div>
 
-          <FullWidthFooterLink
-            href="/coming-soon?feature=reports"
-            label={t("dashboard.viewFullReport")}
-          />
+          <FullWidthFooterLink href="/reports" label={t("dashboard.viewFullReport")} />
         </div>
       )}
     </WidgetCard>

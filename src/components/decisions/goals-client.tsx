@@ -124,6 +124,24 @@ export function GoalsClient({
     return next;
   }, [activeGoals, splitPcts]);
 
+  const recommendedLeftoverGoalId = React.useMemo(() => {
+    if (activeGoals.length === 0) return null;
+    const emergencyGoal = activeGoals.find(
+      (g) => g.goal_type === "emergency_fund" && (effectiveSplitPcts[g.id] ?? 0) > 0
+    );
+    if (emergencyGoal) return emergencyGoal.id;
+    let bestId: string | null = null;
+    let bestScore = -1;
+    for (const g of activeGoals) {
+      const pct = effectiveSplitPcts[g.id] ?? 0;
+      if (pct > bestScore) {
+        bestScore = pct;
+        bestId = g.id;
+      }
+    }
+    return bestId ?? activeGoals[0]?.id ?? null;
+  }, [activeGoals, effectiveSplitPcts]);
+
   const emergencyCoverage = React.useMemo(
     () =>
       computeEmergencyFundCoverage({
@@ -534,7 +552,7 @@ export function GoalsClient({
                 <button
                   type="submit"
                   disabled={savingGoal}
-                  className="btn-brand-primary inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl px-4 text-xs font-semibold disabled:opacity-60"
+                  className="btn-gold-gradient inline-flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl px-4 text-xs font-semibold disabled:opacity-60"
                 >
                   <Target className="size-4" aria-hidden="true" />
                   <span>{t("decisions.saveGoalButton")}</span>
@@ -711,42 +729,73 @@ export function GoalsClient({
                   </p>
                 ) : (
                   <>
+                    <div
+                      data-testid="recommended-leftover-banner"
+                      className="flex items-center gap-2 rounded-xl border border-primary/40 bg-accent/65 px-3 py-2 text-xs text-accent-foreground"
+                    >
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary px-2 py-0.5 text-[10px] font-bold text-primary-foreground">
+                        <Sparkles className="size-3" aria-hidden="true" />
+                        {t("decisions.recommendedBadge")}
+                      </span>
+                      <span>{t("decisions.recommendedSplitHint")}</span>
+                    </div>
+
                     <ul className="space-y-2.5">
-                      {splitPreview.allocations.map((alloc) => (
-                        <li
-                          key={alloc.goalId}
-                          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-background/50 p-3"
-                        >
-                          <span className="min-w-0 flex-1 truncate text-xs font-semibold text-foreground">
-                            {alloc.goalName}
-                          </span>
-                          <div className="flex items-center gap-2">
-                            <input
-                              type="number"
-                              min={0}
-                              max={100}
-                              step="0.5"
-                              aria-label={`${alloc.goalName} %`}
-                              value={effectiveSplitPcts[alloc.goalId] ?? 0}
-                              onChange={(e) =>
-                                setSplitPcts((prev) => ({
-                                  ...prev,
-                                  [alloc.goalId]: Number(e.target.value) || 0,
-                                }))
-                              }
-                              className="min-h-11 w-20 rounded-xl border border-input bg-background px-2.5 text-right font-mono text-xs text-foreground"
-                            />
-                            <span className="text-xs text-muted-foreground">%</span>
-                            <span className="w-24 text-right font-mono text-xs font-semibold text-primary tabular-nums">
-                              {formatCurrency(alloc.amountDecimal, {
-                                currency,
-                                numberFormat,
-                                locale,
-                              })}
-                            </span>
-                          </div>
-                        </li>
-                      ))}
+                      {splitPreview.allocations.map((alloc) => {
+                        const isRecommended =
+                          alloc.goalId === recommendedLeftoverGoalId;
+                        return (
+                          <li
+                            key={alloc.goalId}
+                            data-recommended={isRecommended ? "true" : "false"}
+                            className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3 ${
+                              isRecommended
+                                ? "border-primary/50 bg-accent/55 ring-1 ring-primary/35"
+                                : "border-border bg-background/50"
+                            }`}
+                          >
+                            <div className="flex min-w-0 flex-1 items-center gap-2">
+                              <span className="truncate text-xs font-semibold text-foreground">
+                                {alloc.goalName}
+                              </span>
+                              {isRecommended && (
+                                <span
+                                  data-testid="recommended-goal-split-badge"
+                                  className="inline-flex shrink-0 items-center gap-1 rounded-full bg-primary px-2 py-0.5 text-[10px] font-bold text-primary-foreground"
+                                >
+                                  <Sparkles className="size-2.5" aria-hidden="true" />
+                                  {t("decisions.recommendedBadge")}
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="number"
+                                min={0}
+                                max={100}
+                                step="0.5"
+                                aria-label={`${alloc.goalName} %`}
+                                value={effectiveSplitPcts[alloc.goalId] ?? 0}
+                                onChange={(e) =>
+                                  setSplitPcts((prev) => ({
+                                    ...prev,
+                                    [alloc.goalId]: Number(e.target.value) || 0,
+                                  }))
+                                }
+                                className="min-h-11 w-20 rounded-xl border border-input bg-background px-2.5 text-right font-mono text-xs text-foreground"
+                              />
+                              <span className="text-xs text-muted-foreground">%</span>
+                              <span className="w-24 text-right font-mono text-xs font-semibold text-primary tabular-nums">
+                                {formatCurrency(alloc.amountDecimal, {
+                                  currency,
+                                  numberFormat,
+                                  locale,
+                                })}
+                              </span>
+                            </div>
+                          </li>
+                        );
+                      })}
                     </ul>
 
                     <div className="flex flex-wrap items-center justify-between gap-3">

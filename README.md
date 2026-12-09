@@ -11,7 +11,7 @@ Mobile-first Progressive Web App for personal and household income and expense t
 - **Today (`/today`) & Missed-Day Catch-Up:** Today's In/Out/Balance totals, edit/duplicate/delete (with Undo), `"No spending today"` button, streak counter, and catch-up calendar since the user's first entry.
 - **History (`/history`) & Recurring (`/recurring`):** Search, filters (date range, category, type, need/want), infinite scroll, pause/edit/delete recurring rules (daily/weekly/monthly with last-day clamping/yearly), and idempotent server-side generation (`/api/recurring/process` and `/api/cron/recurring`).
 - **Offline Mode & Sync:** Dexie (IndexedDB) local queue for offline create/edit/delete, last-write-wins sync via `updated_at` and idempotent `client_tx_id`, plus a live Sync Status Badge (`Synced`, `Pending`, `Offline`, `Sync error`).
-- **Settings (`/settings`) & Privacy (`/privacy`):** Language (`en`, `ta`, `hi`), currency with Indian `1,00,000` grouping for `INR`, timezone, theme (`light`/`dark`/`system`), text size (`normal`/`large`/`xl`), week start day, and Category Manager (add, rename, hide, delete with replacement reassignment).
+- **Settings (`/settings`), Security (`/security`), Household (`/household`), & Privacy (`/privacy`):** Language (`en`, `ta`, `hi`), currency with Indian `1,00,000` grouping for `INR`, timezone, theme (`light`/`dark`/`system`), text size (`normal`/`large`/`xl`), week start day, Category Manager, App Lock & backups at `/security`, and household sharing at `/household`.
 
 ## Setup
 
@@ -99,13 +99,15 @@ Because Vercel's free Hobby plan rejects cron schedules more frequent than once 
 - Due-date & budget alerts: `GET` or `POST` `https://<your-domain>/api/cron/due-reminders` — hourly (`0 * * * *`) or daily in morning (`0 3 * * *`)
 - Unusual spending alerts (rule-based, batched < 25s): `GET` or `POST` `https://<your-domain>/api/cron/unusual-alerts` — daily (`0 4 * * *`)
 - Weekly cloud backup snapshot (keeps latest 4): `GET` or `POST` `https://<your-domain>/api/cron/weekly-backup` — weekly (`0 2 * * 0`)
+- Monthly scheduled PDF email reports (on the 1st at 9 AM in each user's timezone via `RESEND_API_KEY`): `GET` or `POST` `https://<your-domain>/api/cron/monthly-report` — hourly (`0 * * * *`)
 
-And apply Phase 4, Phase 6, and Phase 7 migrations before triggering `/api/cron/due-reminders`, `/api/cron/weekly-backup`, and `/api/cron/unusual-alerts`:
+And apply Phase 4–8 migrations before triggering `/api/cron/...` routes:
 
 - `supabase/migrations/0007_phase4_decision_tools.sql`
-- `supabase/migrations/0008_phase5_import_export.sql`
+- `supabase/migrations/0008_phase5_convenience.sql`
 - `supabase/migrations/0009_phase6_safety_sharing.sql`
 - `supabase/migrations/0010_phase7_unusual_alerts.sql`
+- `supabase/migrations/0011_phase8_reports_calendar.sql`
 
 Send the header:
 

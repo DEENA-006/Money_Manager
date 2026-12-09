@@ -55,10 +55,13 @@ export function WidgetCard({
 export function WidgetSkeleton({ rows = 3 }: { rows?: number }) {
   return (
     <div aria-busy="true" className="space-y-3 py-2">
-      <div className="h-7 w-2/5 rounded-xl bg-muted motion-safe:animate-pulse" />
-      <div className="h-24 w-full rounded-2xl bg-muted/70 motion-safe:animate-pulse" />
+      <div className="h-7 w-2/5 rounded-xl bg-muted/75 motion-safe:animate-pulse" />
+      <div className="h-24 w-full rounded-2xl bg-muted/65 motion-safe:animate-pulse" />
       {rows > 2 && (
-        <div className="h-10 w-full rounded-xl bg-muted/60 motion-safe:animate-pulse" />
+        <div className="h-10 w-full rounded-xl bg-muted/55 motion-safe:animate-pulse" />
+      )}
+      {rows > 3 && (
+        <div className="h-10 w-4/5 rounded-xl bg-muted/50 motion-safe:animate-pulse" />
       )}
     </div>
   );

@@ -357,7 +357,7 @@ export function ExportCard({
           type="button"
           disabled={exporting !== null}
           onClick={() => void handleExport("xlsx")}
-          className="btn-gold-gradient inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-4 text-xs font-bold disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="btn-brand-primary inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-4 text-xs font-bold disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           {exporting === "xlsx" ? (
             <LoaderCircle className="size-4 animate-spin" aria-hidden="true" />

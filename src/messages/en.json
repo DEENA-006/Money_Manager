@@ -61,7 +61,8 @@
       "thursday": "Thursday",
       "friday": "Friday",
       "saturday": "Saturday"
-    }
+    },
+    "dismiss": "Dismiss"
   },
   "sync": {
     "synced": "Synced",
@@ -402,7 +403,16 @@
     "telegramDisconnect": "Disconnect Telegram",
     "telegramGenerateCode": "Generate Telegram link code",
     "telegramCodeLabel": "One-time link code (expires in 15m)",
-    "telegramCodeInstructions": "Send this code to the bot in Telegram to link your account."
+    "telegramCodeInstructions": "Send this code to the bot in Telegram to link your account.",
+    "moreToolsTitle": "Security & Household",
+    "moreToolsSubtitle": "Manage your App Lock PIN, cloud backups, data deletion, and family household sharing on dedicated pages.",
+    "animationsLabel": "Animations",
+    "animationsHint": "Saved on this device only. Follows your system reduced-motion setting unless set to Off.",
+    "animationOptions": {
+      "full": "Full",
+      "reduced": "Reduced",
+      "off": "Off"
+    }
   },
   "home": {
     "welcome": "Welcome",
@@ -826,7 +836,10 @@
       "7": "7 days before"
     },
     "shareWithHousehold": "Share with household",
-    "sharedHouseholdBadge": "Household"
+    "sharedHouseholdBadge": "Household",
+    "recommendedBadge": "Recommended",
+    "recommendedSplitHint": "Suggested split prioritizes your emergency fund and urgent goals.",
+    "overBudgetBadge": "Over budget"
   },
   "export": {
     "title": "Export Statements",
@@ -912,7 +925,13 @@
     "reasonInvalidAmount": "Missing/invalid amount"
   },
   "security": {
+    "pageTitle": "Security",
     "title": "Security & Cloud Backup",
+    "loadError": "Could not load security status right now.",
+    "noBiometrics": "No passkeys or biometrics registered yet.",
+    "noCloudBackups": "No cloud backup snapshots saved yet.",
+    "exportAllJson": "Export all data (JSON)",
+    "exportAllExcel": "Export all data (Excel)",
     "subtitle": "Protect this app screen with a PIN or biometrics, export backups, or erase your account data.",
     "appLockTitle": "App Lock",
     "appLockStorageWarning": "Honest notice: App Lock protects the app screen only — it does not encrypt your device storage.",
@@ -987,7 +1006,15 @@
     "deleteFailedError": "Could not delete your data. Please try again."
   },
   "household": {
+    "pageTitle": "Household",
     "title": "Household Sharing",
+    "loadError": "Could not load household details right now.",
+    "sharedBudgetsGoalsTitle": "Shared Budgets & Goals",
+    "sharedBudgetsGoalsSubtitle": "Manage shared monthly limits and savings targets visible to household members.",
+    "sharedBudgetsEmpty": "No shared monthly budgets yet. Enable sharing from the Budget page.",
+    "sharedGoalsEmpty": "No shared goals yet. Enable sharing from the Goals page.",
+    "manageSharedBudgets": "Manage Budgets",
+    "manageSharedGoals": "Manage Goals",
     "subtitle": "Share non-private spending, optional budgets, and goals with invited family or roommates.",
     "createTitle": "Create a Household",
     "createSubtitle": "Invite family members by email while keeping private entries hidden to yourself.",
@@ -1061,5 +1088,111 @@
       "singleExpense": "{item} ({amount}) is {pct}% higher than your typical {category} spend ({typical}).",
       "categorySpike": "{category} is {pct}% higher than your 3-month average ({current} vs {average})."
     }
+  },
+  "reports": {
+    "title": "Reports Studio",
+    "subtitle": "Built-in analytics, period drill-downs, pivot comparisons, and exports.",
+    "asOfLabel": "As of",
+    "exportExcel": "Export Excel",
+    "exportPdf": "Export PDF",
+    "printButton": "Print",
+    "shareButton": "Share 24h link",
+    "tabGroupLabel": "Report timeframe tabs",
+    "previousPeriod": "Previous period",
+    "nextPeriod": "Next period",
+    "filtersButton": "Filters & Views",
+    "presets": {
+      "this_month": "This month",
+      "last_month": "Last month",
+      "last_7_days": "Last 7 days",
+      "last_30_days": "Last 30 days",
+      "last_6_months": "Last 6 months"
+    },
+    "dateFromLabel": "From date",
+    "dateToLabel": "To date",
+    "txTypeFilterLabel": "Entry type",
+    "needWantFilterLabel": "Need / Want",
+    "needWantAll": "All tags",
+    "categoryFilterLabel": "Categories",
+    "saveViewPlaceholder": "Save current view name...",
+    "saveViewButton": "Save view",
+    "deleteSavedView": "Delete saved view",
+    "shareSectionTitle": "Temporary shared link (24 hours)",
+    "shareSectionHint": "Opt-in read-only snapshot link that expires automatically in 24 hours.",
+    "createShareLink": "Create 24h link",
+    "copyLink": "Copy link",
+    "copiedLabel": "Copied",
+    "shareRevoked": "Revoked",
+    "shareExpired": "Expired",
+    "shareActiveUntil": "Active until {date} UTC",
+    "revokeShare": "Revoke",
+    "swipeHint": "Swipe charts on mobile",
+    "previousChart": "Previous chart",
+    "nextChart": "Next chart",
+    "comparison": {
+      "previousWeekday": "Vs same weekday last week",
+      "previousWeek": "Vs previous week",
+      "previousMonth": "Vs previous month"
+    },
+    "busiestDayLabel": "Busiest spending day",
+    "dayTimelineTitle": "Day entries timeline",
+    "cashflowBarsTitle": "Income vs expense breakdown",
+    "tapBarToDrillDown": "Tap any bar to open matching entries",
+    "showLegend": "Show legend",
+    "hideLegend": "Hide legend",
+    "drilldownTitle": "Matching entries",
+    "tapSliceToDrillDown": "Tap any slice to open matching entries",
+    "noExpensesInPeriod": "No expenses found for the selected filters.",
+    "cumulativeBudgetTitle": "Cumulative spending vs budget",
+    "cumulativeSpendLabel": "Cumulative spend",
+    "weekdayPatternTitle": "Spending by weekday",
+    "top5ExpensesTitle": "Top 5 expenses",
+    "top10ExpensesTitle": "Top 10 expenses",
+    "goalProgressTitle": "Goal progress",
+    "pivotTableTitle": "Category × Month pivot table",
+    "pivotTableSubtitle": "Tap any amount to inspect entries for that category and month.",
+    "pivotTotalColumn": "Total",
+    "monthlyEmailSubject": "Money Manager Monthly Report — {month}",
+    "monthlyEmailIntro": "Here is your automated financial summary for {month}. Your PDF statement with charts is attached.",
+    "topCategoryLabel": "Top spending category",
+    "monthlyEmailPdfNote": "Generated securely by Money Manager according to your monthly report preference.",
+    "settingsTitle": "Reports Studio & Monthly PDF Email",
+    "settingsSubtitle": "Choose your default view, visible charts, and optional monthly PDF summary email on the 1st at 9:00 AM.",
+    "settingsDefaultTab": "Default report tab",
+    "settingsDefaultRange": "Default date range",
+    "settingsVisibleCharts": "Visible charts",
+    "chartToggleLabels": {
+      "overview": "Income vs expense bars",
+      "category_breakdown": "Category breakdown",
+      "needs_wants": "Needs vs wants split",
+      "trend_6m": "6-month trend",
+      "budget_pace": "Cumulative spending vs budget",
+      "weekday_pattern": "Weekday spend pattern",
+      "top_expenses": "Top expenses",
+      "pivot_table": "Category × Month pivot table"
+    },
+    "settingsMonthlyEmailToggle": "Email monthly PDF summary on the 1st at 9:00 AM",
+    "settingsMonthlyEmailHint": "Attaches last month's PDF summary in your chosen language to your sign-in email.",
+    "sendTestEmailButton": "Send me a test report now",
+    "sendTestEmailSuccess": "Test monthly PDF report sent to your email.",
+    "sendTestEmailMissingKey": "Configure RESEND_API_KEY in environment variables to enable emails.",
+    "sendTestEmailError": "Could not send test email right now."
+  },
+  "calendar": {
+    "title": "Spending Calendar & Catch-Up",
+    "subtitle": "Daily spend heatmap combined with missed-day catch-up and quick entry logging.",
+    "summaryLabel": "Calendar summary",
+    "currentStreakLabel": "Logging streak",
+    "daysUnit": "days",
+    "missedDaysLabel": "Missed days (30d)",
+    "monthSpendLabel": "Total spent this month",
+    "prevMonth": "Previous month",
+    "nextMonth": "Next month",
+    "heatLow": "Less",
+    "heatHigh": "More",
+    "missedLegend": "Needs catch-up",
+    "selectedDayTitle": "Selected day",
+    "addForSelectedDay": "Add entry for this day",
+    "noEntriesForDay": "No transactions logged on this day."
   }
 }

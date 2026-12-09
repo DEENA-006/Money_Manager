@@ -68,65 +68,81 @@ export function MonthlyBudgetCard({
       ) : (
         <div className="flex flex-1 flex-col justify-between">
           <ul className="space-y-3" data-testid="dashboard-budget-bars">
-            {items.slice(0, 4).map((item) => (
-              <li key={item.id} className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="flex min-w-0 items-center gap-1.5 font-semibold text-foreground">
-                    <span className="truncate">{item.label}</span>
-                    {(item.reached80 || item.reached100) && (
-                      <AlertTriangle
-                        className={cn(
-                          "size-3.5 shrink-0",
-                          budgetSeverityTextClass(item.severity)
-                        )}
-                        aria-hidden="true"
-                      />
-                    )}
-                  </span>
-                  <span
-                    className={cn(
-                      "shrink-0 font-mono text-xs font-semibold tabular-nums",
-                      budgetSeverityTextClass(item.severity)
-                    )}
-                  >
-                    {item.percentage}%
-                  </span>
-                </div>
-
-                <div
-                  role="progressbar"
-                  aria-valuenow={Math.round(item.percentage)}
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  aria-label={item.label}
-                  className="h-2 w-full overflow-hidden rounded-full bg-muted"
+            {items.slice(0, 4).map((item) => {
+              const isOver = item.severity === "over" || item.reached100;
+              return (
+                <li
+                  key={item.id}
+                  data-over-budget={isOver ? "true" : "false"}
+                  className={cn(
+                    "space-y-1.5",
+                    isOver &&
+                      "rounded-xl border border-destructive/45 bg-expense-muted/35 p-2.5"
+                  )}
                 >
-                  <div
-                    data-severity={item.severity}
-                    className={cn(
-                      "h-full rounded-full transition-all",
-                      budgetSeverityBarClass(item.severity)
-                    )}
-                    style={{ width: `${item.clampedBarPct}%` }}
-                  />
-                </div>
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="flex min-w-0 items-center gap-1.5 font-semibold text-foreground">
+                      <span className="truncate">{item.label}</span>
+                      {(item.reached80 || isOver) && (
+                        <AlertTriangle
+                          className={cn(
+                            "size-3.5 shrink-0",
+                            budgetSeverityTextClass(item.severity)
+                          )}
+                          aria-hidden="true"
+                        />
+                      )}
+                      {isOver && (
+                        <span className="inline-flex shrink-0 items-center rounded-full bg-destructive px-1.5 py-0.5 text-[10px] font-bold text-destructive-foreground">
+                          {t("decisions.overBudgetBadge")}
+                        </span>
+                      )}
+                    </span>
+                    <span
+                      className={cn(
+                        "shrink-0 font-mono text-xs font-semibold tabular-nums",
+                        budgetSeverityTextClass(item.severity)
+                      )}
+                    >
+                      {item.percentage}%
+                    </span>
+                  </div>
 
-                <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                  {t("decisions.spentOfLimit", {
-                    spent: formatCurrency(item.spentDecimal, {
-                      currency,
-                      numberFormat,
-                      locale,
-                    }),
-                    limit: formatCurrency(item.limitDecimal, {
-                      currency,
-                      numberFormat,
-                      locale,
-                    }),
-                  })}
-                </p>
-              </li>
-            ))}
+                  <div
+                    role="progressbar"
+                    aria-valuenow={Math.round(item.percentage)}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-label={item.label}
+                    className="h-2 w-full overflow-hidden rounded-full bg-muted"
+                  >
+                    <div
+                      data-severity={item.severity}
+                      className={cn(
+                        "h-full rounded-full transition-all",
+                        budgetSeverityBarClass(item.severity)
+                      )}
+                      style={{ width: `${item.clampedBarPct}%` }}
+                    />
+                  </div>
+
+                  <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                    {t("decisions.spentOfLimit", {
+                      spent: formatCurrency(item.spentDecimal, {
+                        currency,
+                        numberFormat,
+                        locale,
+                      }),
+                      limit: formatCurrency(item.limitDecimal, {
+                        currency,
+                        numberFormat,
+                        locale,
+                      }),
+                    })}
+                  </p>
+                </li>
+              );
+            })}
           </ul>
 
           <FullWidthFooterLink href="/budget" label={t("dashboard.manageBudgetsCta")} />
