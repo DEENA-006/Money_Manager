@@ -3,14 +3,10 @@ import type { EmailOtpType } from "@supabase/supabase-js";
 import { createReauthToken, REAUTH_COOKIE_NAME } from "@/lib/account/reauth";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { createPinResetToken, PIN_RESET_COOKIE_NAME } from "@/lib/security/pin";
-import { authCallbackQuerySchema } from "@/lib/validation/auth";
-
-function sanitizeRedirectPath(nextParam?: string): string {
-  if (!nextParam || !nextParam.startsWith("/") || nextParam.startsWith("//")) {
-    return "/";
-  }
-  return nextParam;
-}
+import {
+  authCallbackQuerySchema,
+  sanitizeRelativeRedirectPath,
+} from "@/lib/validation/auth";
 
 export async function GET(request: Request) {
   const { searchParams, origin } = new URL(request.url);
@@ -26,7 +22,7 @@ export async function GET(request: Request) {
   }
 
   const { code, token_hash: tokenHash, type, next } = parsed.data;
-  const nextPath = sanitizeRedirectPath(next);
+  const nextPath = sanitizeRelativeRedirectPath(next, "/");
 
   const supabase = await createSupabaseServerClient();
   if (!supabase) {

@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "@/lib/validation/zod";
 import { isoDateSchema } from "@/lib/validation/phase1";
 
 export const periodModeSchema = z.enum(["day", "week", "month"]);

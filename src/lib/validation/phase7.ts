@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "@/lib/validation/zod";
 import { uuidSchema } from "@/lib/validation/phase1";
 
 export const UNUSUAL_ALERT_SENSITIVITIES = ["low", "medium", "high"] as const;

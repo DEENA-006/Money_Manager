@@ -5,11 +5,17 @@ import { prepareBackupRestorePreview } from "@/lib/backup/backup";
 import { localDateTimeToUtcIso } from "@/lib/datetime/timezone";
 import type { BudgetRecord, SavingsGoalRecord } from "@/lib/decisions/types";
 import type { LocalCategory, LocalShortcut, LocalTransaction } from "@/lib/offline/db";
+import { checkSensitiveRateLimit } from "@/lib/security/rate-limit";
 import { backupRestoreCommitSchema } from "@/lib/validation/phase6";
 
 export async function POST(request: Request) {
   const { errorResponse, supabase, user } = await requireAuthenticatedApi();
   if (errorResponse) return errorResponse;
+
+  const allowed = await checkSensitiveRateLimit(supabase, "backup_restore", 10, 3600);
+  if (!allowed) {
+    return NextResponse.json({ error: "rate_limited" }, { status: 429 });
+  }
 
   let body: unknown;
   try {

@@ -1,15 +1,23 @@
 import crypto from "node:crypto";
 
-const DEFAULT_DEV_SHARE_SECRET = "mm-local-dev-share-secret-only";
+let ephemeralDevShareSecret: string | null = null;
 export const REPORT_SHARE_TTL_HOURS = 24;
 
 function getShareSecret(): string {
-  return (
+  const configured =
     process.env.REPORT_SHARE_SECRET?.trim() ||
     process.env.CRON_SECRET?.trim() ||
-    process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ||
-    DEFAULT_DEV_SHARE_SECRET
-  );
+    process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (configured && configured.length >= 16) {
+    return configured;
+  }
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("Report share signing secret is not configured");
+  }
+  if (!ephemeralDevShareSecret) {
+    ephemeralDevShareSecret = crypto.randomBytes(32).toString("hex");
+  }
+  return ephemeralDevShareSecret;
 }
 
 export function hashShareToken(rawToken: string): string {
@@ -47,11 +55,15 @@ export function verifySignedShareToken(rawToken: string): boolean {
   if (parts.length !== 2) return false;
   const [tokenId, providedSig] = parts;
   if (!tokenId || !providedSig) return false;
-  const expectedSig = signPayload(tokenId);
-  const a = Buffer.from(providedSig);
-  const b = Buffer.from(expectedSig);
-  if (a.length !== b.length) return false;
-  return crypto.timingSafeEqual(a, b);
+  try {
+    const expectedSig = signPayload(tokenId);
+    const a = Buffer.from(providedSig);
+    const b = Buffer.from(expectedSig);
+    if (a.length !== b.length) return false;
+    return crypto.timingSafeEqual(a, b);
+  } catch {
+    return false;
+  }
 }
 
 export function isShareLinkExpired(expiresAtIso: string): boolean {

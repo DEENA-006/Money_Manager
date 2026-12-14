@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { APP_CONFIG } from "@/config/app";
+import { isAuthorizedCronRequest } from "@/lib/api/cron";
 import { BACKUP_RETENTION_LIMIT, buildWorkspaceBackupJson } from "@/lib/backup/backup";
 import type { BudgetRecord, SavingsGoalRecord } from "@/lib/decisions/types";
 import { getSupabasePublicEnv } from "@/lib/env";
@@ -9,9 +10,7 @@ import type { LocalCategory, LocalShortcut, LocalTransaction } from "@/lib/offli
 const SIX_DAYS_MS = 6 * 24 * 60 * 60 * 1000;
 
 async function handleWeeklyBackupCron(request: Request) {
-  const cronSecret = process.env.CRON_SECRET?.trim();
-  const authHeader = request.headers.get("authorization");
-  if (!cronSecret || authHeader !== `Bearer ${cronSecret}`) {
+  if (!isAuthorizedCronRequest(request)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 

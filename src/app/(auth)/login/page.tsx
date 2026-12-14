@@ -1,12 +1,7 @@
 import { AppShell } from "@/components/layout/app-shell";
 import { AuthCard } from "@/components/auth/auth-card";
 
-function sanitizeNext(nextParam?: string): string | undefined {
-  if (!nextParam || !nextParam.startsWith("/") || nextParam.startsWith("//")) {
-    return undefined;
-  }
-  return nextParam;
-}
+import { sanitizeRelativeRedirectPath } from "@/lib/validation/auth";
 
 export default async function LoginPage({
   searchParams,
@@ -22,7 +17,9 @@ export default async function LoginPage({
           initialPasswordAction="signin"
           initialErrorCode={params.error ?? null}
           resetPinFlow={params.reset_pin === "1"}
-          redirectAfterLogin={sanitizeNext(params.next)}
+          redirectAfterLogin={
+            params.next ? sanitizeRelativeRedirectPath(params.next, "/") : undefined
+          }
         />
       </div>
     </AppShell>

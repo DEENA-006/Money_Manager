@@ -94,10 +94,41 @@ describe("Two-user PostgreSQL Row Level Security verification (Phase 1 Core Logg
       GRANT USAGE ON SCHEMA auth TO authenticated;
       GRANT EXECUTE ON FUNCTION auth.uid() TO authenticated;
       GRANT EXECUTE ON FUNCTION auth.jwt() TO authenticated;
+
+      CREATE SCHEMA IF NOT EXISTS storage;
+      CREATE TABLE IF NOT EXISTS storage.buckets (
+        id text PRIMARY KEY,
+        name text NOT NULL,
+        public boolean NOT NULL DEFAULT false,
+        file_size_limit bigint,
+        allowed_mime_types text[]
+      );
+      CREATE TABLE IF NOT EXISTS storage.objects (
+        id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        bucket_id text NOT NULL,
+        name text NOT NULL,
+        owner uuid
+      );
+      ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
+      CREATE OR REPLACE FUNCTION storage.foldername(name text)
+      RETURNS text[]
+      LANGUAGE sql
+      IMMUTABLE
+      AS $$
+        SELECT regexp_split_to_array(ltrim(coalesce(name, ''), '/'), '/');
+      $$;
+      GRANT USAGE ON SCHEMA storage TO authenticated;
+      GRANT SELECT ON TABLE storage.buckets TO authenticated;
+      GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE storage.objects TO authenticated;
+      GRANT EXECUTE ON FUNCTION storage.foldername(text) TO authenticated;
     `);
 
     const sql1 = fs.readFileSync(
       path.resolve(process.cwd(), "supabase/migrations/0001_initial_schema.sql"),
+      "utf8"
+    );
+    const sql2 = fs.readFileSync(
+      path.resolve(process.cwd(), "supabase/migrations/0002_storage_policies.sql"),
       "utf8"
     );
     const sql3 = fs.readFileSync(
@@ -149,7 +180,12 @@ describe("Two-user PostgreSQL Row Level Security verification (Phase 1 Core Logg
       ),
       "utf8"
     );
+    const sql13 = fs.readFileSync(
+      path.resolve(process.cwd(), "supabase/migrations/0013_phase9a_hardening.sql"),
+      "utf8"
+    );
     await db.exec(sql1);
+    await db.exec(sql2);
     await db.exec(sql3);
     await db.exec(sql4);
     await db.exec(sql5);
@@ -160,6 +196,7 @@ describe("Two-user PostgreSQL Row Level Security verification (Phase 1 Core Logg
     await db.exec(sql10);
     await db.exec(sql11);
     await db.exec(sql12);
+    await db.exec(sql13);
 
     await db.query(
       "INSERT INTO auth.users (id, email) VALUES ($1, $2), ($3, $4), ($5, $6)",
@@ -1530,7 +1567,35 @@ describe("Two-user PostgreSQL Row Level Security verification (Phase 1 Core Logg
       expect(upd).toHaveLength(0);
     });
 
-    // 3. Household deletion rules: USER_A owns household with USER_B -> blocked; member USER_B -> removed cleanly; ownership transfer works
+    // 3. Household deletion rules: ensure USER_B is an active member of USER_A's household, then verify
+    // USER_A owns household with USER_B -> blocked; member USER_B -> removed cleanly; solo owner -> allowed
+    const { p10HhId, p10InvId } = await asUser(USER_A, async (run) => {
+      const { rows: hhRows } = await run(
+        "SELECT id FROM public.households WHERE user_id = $1 LIMIT 1",
+        [USER_A.id]
+      );
+      const hhId = String(hhRows[0]!.id);
+      const { rows: invRows } = await run(
+        `INSERT INTO public.household_invitations (household_id, user_id, invited_email, role, status, token_hash)
+         VALUES ($1, $2, $3, 'member', 'pending', 'hash-p10-del-check') RETURNING id`,
+        [hhId, USER_A.id, USER_B.email]
+      );
+      expect(invRows).toHaveLength(1);
+      return { p10HhId: hhId, p10InvId: String(invRows[0]!.id) };
+    });
+    await asUser(USER_B, async (run) => {
+      const { rows: joined } = await run(
+        "SELECT public.respond_household_invitation($1, 'accepted') AS hh",
+        [p10InvId]
+      );
+      expect(String(joined[0]!.hh)).toBe(p10HhId);
+      const { rows: mems } = await run(
+        "SELECT user_id, role FROM public.household_members WHERE household_id = $1",
+        [p10HhId]
+      );
+      expect(mems).toHaveLength(2);
+    });
+
     await asUser(USER_A, async (run) => {
       await expect(run("SELECT public.request_account_deletion()")).rejects.toThrow(
         /household_owner_transfer_required/i
@@ -1685,6 +1750,146 @@ describe("Two-user PostgreSQL Row Level Security verification (Phase 1 Core Logg
         [USER_A.id]
       );
       expect(rows.length).toBeGreaterThan(0);
+    });
+  });
+
+  it("enforces private storage buckets (receipts, backups, avatars) & 3-user + active-household isolation (Phase 9A)", async () => {
+    const bucketRows = await db.query<{ id: string; public: boolean }>(
+      "SELECT id, public FROM storage.buckets ORDER BY id"
+    );
+    expect(bucketRows.rows).toEqual([
+      { id: "avatars", public: false },
+      { id: "backups", public: false },
+      { id: "receipts", public: false },
+    ]);
+
+    // Check every user table in public schema has RLS enabled
+    const rlsTables = await db.query<{ tablename: string; rowsecurity: boolean }>(
+      `SELECT tablename, rowsecurity
+       FROM pg_tables
+       WHERE schemaname = 'public'
+       ORDER BY tablename`
+    );
+    expect(rlsTables.rows.length).toBeGreaterThan(20);
+    for (const row of rlsTables.rows) {
+      expect(row.rowsecurity, `public.${row.tablename} must have RLS enabled`).toBe(
+        true
+      );
+    }
+
+    // Re-create a 2-member household between USER_A (owner) and USER_B (member), keeping USER_C outside
+    const { hhId, invId } = await asUser(USER_A, async (run) => {
+      const { rows: existingHh } = await run(
+        "SELECT id FROM public.households WHERE user_id = $1 LIMIT 1",
+        [USER_A.id]
+      );
+      const hh = existingHh[0]?.id
+        ? String(existingHh[0].id)
+        : String(
+            (
+              await run(
+                "INSERT INTO public.households (user_id, name, currency) VALUES ($1, '9A Family', 'INR') RETURNING id",
+                [USER_A.id]
+              )
+            ).rows[0]!.id
+          );
+      const { rows: inv } = await run(
+        `INSERT INTO public.household_invitations (household_id, user_id, invited_email, role, status, token_hash)
+         VALUES ($1, $2, $3, 'member', 'pending', 'hash-9a-rls') RETURNING id`,
+        [hh, USER_A.id, USER_B.email]
+      );
+      return { hhId: hh, invId: String(inv[0]!.id) };
+    });
+
+    await asUser(USER_B, async (run) => {
+      const { rows: joined } = await run(
+        "SELECT public.respond_household_invitation($1, 'accepted') AS hh",
+        [invId]
+      );
+      expect(String(joined[0]!.hh)).toBe(hhId);
+      const { rows: mems } = await run(
+        "SELECT user_id FROM public.household_members WHERE household_id = $1",
+        [hhId]
+      );
+      expect(mems).toHaveLength(2);
+    });
+
+    // Even while USER_A & USER_B share a household, storage objects (receipts/backups/avatars) remain strictly owner-only
+    await asUser(USER_A, async (run) => {
+      for (const bucket of ["receipts", "backups", "avatars"] as const) {
+        await run(
+          `INSERT INTO storage.objects (bucket_id, name, owner) VALUES ($1, $2, $3)`,
+          [bucket, `${USER_A.id}/9a-file.bin`, USER_A.id]
+        );
+      }
+      await run(
+        `INSERT INTO public.report_share_links (user_id, token_hash, title, snapshot, expires_at)
+         VALUES ($1, 'hash_a_9a', 'A Private Report Share', '{}'::jsonb, now() + interval '1 day')`,
+        [USER_A.id]
+      );
+    });
+
+    // Both household co-member USER_B and outsider USER_C are blocked from reading/writing/deleting USER_A storage objects & share links
+    for (const other of [USER_B, USER_C]) {
+      await asUser(other, async (run) => {
+        const objects = await run(
+          `SELECT bucket_id, name FROM storage.objects WHERE name LIKE $1`,
+          [`${USER_A.id}/%`]
+        );
+        expect(objects.rows).toHaveLength(0);
+
+        const shareLinks = await run(
+          "SELECT id FROM public.report_share_links WHERE user_id = $1",
+          [USER_A.id]
+        );
+        expect(shareLinks.rows).toHaveLength(0);
+
+        const deletionProfile = await run(
+          "SELECT user_id, deletion_requested_at FROM public.profiles WHERE user_id = $1",
+          [USER_A.id]
+        );
+        expect(deletionProfile.rows).toHaveLength(0);
+      });
+
+      for (const bucket of ["receipts", "backups", "avatars"] as const) {
+        await asUser(other, async (run) => {
+          await expect(
+            run(
+              `INSERT INTO storage.objects (bucket_id, name, owner) VALUES ($1, $2, $3)`,
+              [bucket, `${USER_A.id}/spoof-${other.id}.bin`, other.id]
+            )
+          ).rejects.toThrow();
+        });
+      }
+    }
+
+    // Confirm USER_B (active member) can see shared household row but NOT USER_A's private entries; USER_C sees neither
+    await asUser(USER_A, async (run) => {
+      const { rows: cats } = await run(
+        "SELECT id FROM public.categories WHERE user_id = $1 LIMIT 1",
+        [USER_A.id]
+      );
+      const catId = String(cats[0]!.id);
+      await run(
+        `INSERT INTO public.transactions (user_id, household_id, category_id, type, amount, currency, item, tx_date, tx_at, is_private, source)
+         VALUES ($1, $2, $3, 'expense', 100.00, 'INR', '9A Shared Entry', '2026-12-20', '2026-12-20T10:00:00Z', false, 'manual'),
+                ($1, $2, $3, 'expense', 999.00, 'INR', '9A Secret Entry', '2026-12-20', '2026-12-20T11:00:00Z', true, 'manual')`,
+        [USER_A.id, hhId, catId]
+      );
+    });
+
+    await asUser(USER_B, async (run) => {
+      const { rows } = await run(
+        "SELECT item FROM public.transactions WHERE tx_date = '2026-12-20'"
+      );
+      expect(rows.map((r) => r.item)).toEqual(["9A Shared Entry"]);
+    });
+
+    await asUser(USER_C, async (run) => {
+      const { rows } = await run(
+        "SELECT item FROM public.transactions WHERE tx_date = '2026-12-20'"
+      );
+      expect(rows).toHaveLength(0);
     });
   });
 });

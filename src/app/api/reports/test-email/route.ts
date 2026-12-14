@@ -7,10 +7,16 @@ import {
   sendMonthlyReportForUser,
   type MonthlyEmailSettingsRow,
 } from "@/lib/reports/email-monthly";
+import { checkSensitiveRateLimit } from "@/lib/security/rate-limit";
 
 export async function POST() {
   const { errorResponse, supabase, user } = await requireAuthenticatedApi();
   if (errorResponse) return errorResponse;
+
+  const allowed = await checkSensitiveRateLimit(supabase, "report_test_email", 5, 3600);
+  if (!allowed) {
+    return NextResponse.json({ error: "rate_limited" }, { status: 429 });
+  }
 
   const { data: settingsRow } = await supabase
     .from("settings")

@@ -36,6 +36,7 @@ function isStaticAssetRequest(url, request) {
     url.pathname.startsWith("/_next/static/") ||
     url.pathname.startsWith("/icons/") ||
     url.pathname.startsWith("/images/") ||
+    url.pathname.startsWith("/fonts/") ||
     url.pathname === "/icon.svg" ||
     url.pathname === "/manifest.webmanifest"
   ) {

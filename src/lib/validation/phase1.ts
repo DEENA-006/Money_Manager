@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "@/lib/validation/zod";
 import { parseDecimalMoneyToMinor } from "@/lib/money/amount";
 import { isValidTimezone } from "@/lib/datetime/timezone";
 

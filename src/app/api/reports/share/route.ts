@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireAuthenticatedApi } from "@/lib/api/auth";
 import { createSignedShareToken } from "@/lib/reports/share";
+import { checkSensitiveRateLimit } from "@/lib/security/rate-limit";
 import { reportShareCreateSchema } from "@/lib/validation/phase8";
 
 export async function GET() {
@@ -24,6 +25,16 @@ export async function GET() {
 export async function POST(request: Request) {
   const { errorResponse, supabase, user } = await requireAuthenticatedApi();
   if (errorResponse) return errorResponse;
+
+  const allowed = await checkSensitiveRateLimit(
+    supabase,
+    "report_share_create",
+    20,
+    3600
+  );
+  if (!allowed) {
+    return NextResponse.json({ error: "rate_limited" }, { status: 429 });
+  }
 
   let body: unknown;
   try {

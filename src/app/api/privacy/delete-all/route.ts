@@ -2,11 +2,22 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import { requireAuthenticatedApi } from "@/lib/api/auth";
 import { isAppUnlockTokenValid, UNLOCK_COOKIE_NAME } from "@/lib/security/pin";
+import { checkSensitiveRateLimit } from "@/lib/security/rate-limit";
 import { deleteAllDataSchema } from "@/lib/validation/phase6";
 
 export async function POST(request: Request) {
   const { errorResponse, supabase, user } = await requireAuthenticatedApi();
   if (errorResponse) return errorResponse;
+
+  const allowed = await checkSensitiveRateLimit(
+    supabase,
+    "privacy_delete_all",
+    5,
+    3600
+  );
+  if (!allowed) {
+    return NextResponse.json({ error: "rate_limited" }, { status: 429 });
+  }
 
   let body: unknown;
   try {

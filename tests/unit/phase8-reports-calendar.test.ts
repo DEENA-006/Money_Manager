@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import zlib from "node:zlib";
 import type { LocalCategory, LocalDailyLog, LocalTransaction } from "@/lib/offline/db";
 import {
   computePeriodTotals,
@@ -365,10 +366,94 @@ describe("Phase 8 — Reports Studio Math Parity & Privacy", () => {
       title: "December Report",
     });
     expect(pdfBuf.byteLength).toBeGreaterThan(2000);
+    expect(pdfBuf.byteLength).toBeLessThan(250_000);
     const pdfLatin = Buffer.from(pdfBuf).toString("latin1");
     expect(pdfLatin.startsWith("%PDF-")).toBe(true);
-    expect(pdfLatin).toContain("50,000");
-    expect(pdfLatin).toContain("1,950.50");
+    expect(pdfLatin).toContain("/BaseFont /NotoSans");
+
+    // Decompress FlateDecode streams & resolve ToUnicode CMap glyphs to verify Unicode ₹ & totals
+    const objects = new Map<string, string>();
+    const objRe = /(\d+ \d+) obj\s*([\s\S]*?)endobj/g;
+    for (const m of pdfLatin.matchAll(objRe)) {
+      objects.set(m[1]!, m[2]!);
+    }
+    const inflateStream = (body: string): string => {
+      const s = body.match(/stream\r?\n([\s\S]*?)\r?\nendstream/);
+      if (!s) return "";
+      const raw = Buffer.from(s[1]!, "latin1");
+      return /\/FlateDecode/.test(body)
+        ? zlib.inflateSync(raw).toString("latin1")
+        : raw.toString("latin1");
+    };
+    const parseCmap = (cmapText: string): Map<number, string> => {
+      const map = new Map<number, string>();
+      for (const blk of cmapText.matchAll(/beginbfchar([\s\S]*?)endbfchar/g)) {
+        for (const pair of blk[1]!.matchAll(/<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>/g)) {
+          const code = Number.parseInt(pair[1]!, 16);
+          const hex = pair[2]!;
+          let out = "";
+          for (let i = 0; i < hex.length; i += 4) {
+            out += String.fromCodePoint(Number.parseInt(hex.slice(i, i + 4), 16));
+          }
+          map.set(code, out);
+        }
+      }
+      for (const blk of cmapText.matchAll(/beginbfrange([\s\S]*?)endbfrange/g)) {
+        for (const rng of blk[1]!.matchAll(
+          /<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>\s*<([0-9a-fA-F]+)>/g
+        )) {
+          const s = Number.parseInt(rng[1]!, 16);
+          const e = Number.parseInt(rng[2]!, 16);
+          const dst = Number.parseInt(rng[3]!, 16);
+          for (let c = s; c <= e; c++) {
+            map.set(c, String.fromCodePoint(dst + (c - s)));
+          }
+        }
+      }
+      return map;
+    };
+    const fontToCmap = new Map<string, Map<number, string>>();
+    for (const [, body] of objects) {
+      for (const fm of body.matchAll(/\/(F\d+)\s+(\d+ \d+) R/g)) {
+        const fontObj = objects.get(fm[2]!) ?? "";
+        const uniRef = fontObj.match(/\/ToUnicode\s+(\d+ \d+) R/);
+        if (uniRef) {
+          fontToCmap.set(
+            fm[1]!,
+            parseCmap(inflateStream(objects.get(uniRef[1]!) ?? ""))
+          );
+        }
+      }
+    }
+    let decodedPdfText = "";
+    for (const [, body] of objects) {
+      if (!/stream\r?\n/.test(body) || /\/Length1/.test(body)) continue;
+      const content = inflateStream(body);
+      let activeFont = "F15";
+      for (const tok of content.matchAll(
+        /\/(F\d+)\s+[\d.]+\s+Tf|<([0-9a-fA-F]+)>\s*Tj|\[([^\]]+)\]\s*TJ/g
+      )) {
+        if (tok[1]) {
+          activeFont = tok[1];
+          continue;
+        }
+        const cmap = fontToCmap.get(activeFont);
+        const hexChunks = tok[2]
+          ? [tok[2]]
+          : Array.from(tok[3]!.matchAll(/<([0-9a-fA-F]+)>/g), (h) => h[1]!);
+        for (const h of hexChunks) {
+          for (let i = 0; i < h.length; i += 4) {
+            const gid = Number.parseInt(h.slice(i, i + 4), 16);
+            decodedPdfText += cmap?.get(gid) ?? "";
+          }
+        }
+        decodedPdfText += " ";
+      }
+    }
+    expect(decodedPdfText).not.toContain("INR ");
+    expect(decodedPdfText).toContain("₹50,000");
+    expect(decodedPdfText).toContain("₹1,950.50");
+    expect(decodedPdfText).toContain("₹48,049.50");
   });
 
   it("computes calendar heatmap levels and no-spending catch-up status accurately", () => {

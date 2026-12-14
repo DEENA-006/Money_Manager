@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { AVATAR_MAX_BYTES } from "@/lib/account/avatar";
 import { requireAuthenticatedApi } from "@/lib/api/auth";
+import { checkSensitiveRateLimit } from "@/lib/security/rate-limit";
 import {
   ALLOWED_IMAGE_MIME_TYPES,
   validateUploadFileLimits,
@@ -35,6 +36,11 @@ function hasValidImageMagicBytes(bytes: Uint8Array, mimeType: string): boolean {
 export async function POST(request: Request) {
   const { errorResponse, supabase, user } = await requireAuthenticatedApi();
   if (errorResponse) return errorResponse;
+
+  const allowed = await checkSensitiveRateLimit(supabase, "account_avatar", 20, 3600);
+  if (!allowed) {
+    return NextResponse.json({ error: "rate_limited" }, { status: 429 });
+  }
 
   let formData: FormData;
   try {

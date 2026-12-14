@@ -7,10 +7,16 @@ import {
 } from "@/lib/backup/backup";
 import type { BudgetRecord, SavingsGoalRecord } from "@/lib/decisions/types";
 import type { LocalCategory, LocalShortcut, LocalTransaction } from "@/lib/offline/db";
+import { checkSensitiveRateLimit } from "@/lib/security/rate-limit";
 
 export async function GET(request: Request) {
   const { errorResponse, supabase, user } = await requireAuthenticatedApi();
   if (errorResponse) return errorResponse;
+
+  const allowed = await checkSensitiveRateLimit(supabase, "backup_export", 20, 3600);
+  if (!allowed) {
+    return NextResponse.json({ error: "rate_limited" }, { status: 429 });
+  }
 
   const formatParam = new URL(request.url).searchParams.get("format");
   const format = formatParam === "xlsx" ? "xlsx" : "json";

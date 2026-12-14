@@ -4,6 +4,7 @@ import { requireAuthenticatedApi } from "@/lib/api/auth";
 import { BACKUP_RETENTION_LIMIT, buildWorkspaceBackupJson } from "@/lib/backup/backup";
 import type { BudgetRecord, SavingsGoalRecord } from "@/lib/decisions/types";
 import type { LocalCategory, LocalShortcut, LocalTransaction } from "@/lib/offline/db";
+import { checkSensitiveRateLimit } from "@/lib/security/rate-limit";
 import { uuidSchema } from "@/lib/validation/phase1";
 
 export async function GET(request: Request) {
@@ -56,6 +57,11 @@ export async function GET(request: Request) {
 export async function POST() {
   const { errorResponse, supabase, user } = await requireAuthenticatedApi();
   if (errorResponse) return errorResponse;
+
+  const allowed = await checkSensitiveRateLimit(supabase, "backup_cloud", 15, 3600);
+  if (!allowed) {
+    return NextResponse.json({ error: "rate_limited" }, { status: 429 });
+  }
 
   const [settingsRes, catsRes, txRes, scRes, budgetsRes, goalsRes] = await Promise.all([
     supabase.from("settings").select("currency").eq("user_id", user.id).maybeSingle(),

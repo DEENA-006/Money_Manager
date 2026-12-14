@@ -5,7 +5,7 @@ import type { LocalCategory, LocalShortcut, LocalTransaction } from "@/lib/offli
 import { normalizeDuplicateItem } from "@/lib/offline/sync";
 import type { AppLocale } from "@/config/app";
 import { backupPayloadSchema } from "@/lib/validation/phase6";
-import { z } from "zod";
+import { z } from "@/lib/validation/zod";
 
 export const BACKUP_RETENTION_LIMIT = 4;
 

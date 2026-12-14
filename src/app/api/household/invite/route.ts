@@ -1,14 +1,20 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { requireAuthenticatedApi } from "@/lib/api/auth";
-import { getAppOrigin } from "@/lib/env";
+import { getRequestOrigin } from "@/lib/env";
 import { fetchUserHouseholdBundle } from "@/lib/household/context";
+import { checkSensitiveRateLimit } from "@/lib/security/rate-limit";
 import { uuidSchema } from "@/lib/validation/phase1";
 import { householdInviteSchema } from "@/lib/validation/phase6";
 
 export async function POST(request: Request) {
   const { errorResponse, supabase, user } = await requireAuthenticatedApi();
   if (errorResponse) return errorResponse;
+
+  const allowed = await checkSensitiveRateLimit(supabase, "household_invite", 20, 3600);
+  if (!allowed) {
+    return NextResponse.json({ error: "rate_limited" }, { status: 429 });
+  }
 
   let body: unknown;
   try {
@@ -78,7 +84,7 @@ export async function POST(request: Request) {
     summary: invitedEmail,
   });
 
-  const inviteLink = `${getAppOrigin()}/household?invite=${invitation.id}`;
+  const inviteLink = `${getRequestOrigin(request)}/household?invite=${invitation.id}`;
   const bundle = await fetchUserHouseholdBundle(supabase, user.id, user.email ?? null);
 
   return NextResponse.json({ invitation, inviteLink, bundle }, { status: 201 });

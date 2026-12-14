@@ -4,15 +4,23 @@ export const UNLOCK_COOKIE_NAME = "mm_app_unlocked";
 export const PIN_RESET_COOKIE_NAME = "mm_pin_reset_verified";
 export const WEBAUTHN_CHALLENGE_COOKIE_NAME = "mm_webauthn_challenge";
 
-const DEFAULT_FALLBACK_KEY = "money-manager-local-dev-ephemeral-signing-key";
+let ephemeralDevSigningSecret: string | null = null;
 
 function getSigningSecret(): string {
   const configured =
     process.env.APP_LOCK_COOKIE_SECRET?.trim() ||
     process.env.CRON_SECRET?.trim() ||
-    process.env.SUPABASE_SERVICE_ROLE_KEY?.trim() ||
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
-  return configured && configured.length >= 16 ? configured : DEFAULT_FALLBACK_KEY;
+    process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (configured && configured.length >= 16) {
+    return configured;
+  }
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("App lock signing secret is not configured");
+  }
+  if (!ephemeralDevSigningSecret) {
+    ephemeralDevSigningSecret = crypto.randomBytes(32).toString("hex");
+  }
+  return ephemeralDevSigningSecret;
 }
 
 /**

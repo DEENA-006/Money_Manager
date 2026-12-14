@@ -7,11 +7,17 @@ import { evaluateUserUnusualSpendingAlerts } from "@/lib/alerts/unusual-spending
 import { normalizeMerchantKey } from "@/lib/import/upi-parser";
 import { parseDecimalMoneyToMinor } from "@/lib/money/amount";
 import { normalizeDuplicateItem } from "@/lib/offline/sync";
+import { checkSensitiveRateLimit } from "@/lib/security/rate-limit";
 import { importCommitBatchSchema } from "@/lib/validation/phase5";
 
 export async function POST(request: Request) {
   const { errorResponse, supabase, user } = await requireAuthenticatedApi();
   if (errorResponse) return errorResponse;
+
+  const allowed = await checkSensitiveRateLimit(supabase, "import_commit", 20, 3600);
+  if (!allowed) {
+    return NextResponse.json({ error: "rate_limited" }, { status: 429 });
+  }
 
   let body: unknown;
   try {

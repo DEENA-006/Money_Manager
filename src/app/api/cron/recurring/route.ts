@@ -1,13 +1,12 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { isAuthorizedCronRequest } from "@/lib/api/cron";
 import { getSupabasePublicEnv } from "@/lib/env";
 import { materializeDueRecurringRulesForUser } from "@/lib/recurring/processor";
 import { APP_CONFIG } from "@/config/app";
 
 async function handleRecurringCron(request: Request) {
-  const cronSecret = process.env.CRON_SECRET?.trim();
-  const authHeader = request.headers.get("authorization");
-  if (!cronSecret || authHeader !== `Bearer ${cronSecret}`) {
+  if (!isAuthorizedCronRequest(request)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 

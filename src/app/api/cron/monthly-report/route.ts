@@ -1,11 +1,10 @@
 import { NextResponse } from "next/server";
+import { isAuthorizedCronRequest } from "@/lib/api/cron";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
 import { runMonthlyReportCron } from "@/lib/reports/email-monthly";
 
 async function handleMonthlyReportCron(request: Request) {
-  const cronSecret = process.env.CRON_SECRET?.trim();
-  const authHeader = request.headers.get("authorization");
-  if (!cronSecret || authHeader !== `Bearer ${cronSecret}`) {
+  if (!isAuthorizedCronRequest(request)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireAuthenticatedApi } from "@/lib/api/auth";
+import { checkSensitiveRateLimit } from "@/lib/security/rate-limit";
 import { uuidSchema } from "@/lib/validation/phase1";
 
 export async function POST(
@@ -8,6 +9,11 @@ export async function POST(
 ) {
   const { errorResponse, supabase, user } = await requireAuthenticatedApi();
   if (errorResponse) return errorResponse;
+
+  const allowed = await checkSensitiveRateLimit(supabase, "import_undo", 20, 3600);
+  if (!allowed) {
+    return NextResponse.json({ error: "rate_limited" }, { status: 429 });
+  }
 
   const { batchId } = await params;
   if (!uuidSchema.safeParse(batchId).success) {

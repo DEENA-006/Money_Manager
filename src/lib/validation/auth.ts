@@ -1,4 +1,29 @@
-import { z } from "zod";
+import { z } from "@/lib/validation/zod";
+
+export function sanitizeRelativeRedirectPath(
+  nextParam?: string | null,
+  fallback = "/"
+): string {
+  if (!nextParam || typeof nextParam !== "string") return fallback;
+  const trimmed = nextParam.trim();
+  if (
+    !trimmed.startsWith("/") ||
+    trimmed.startsWith("//") ||
+    trimmed.startsWith("/\\") ||
+    /[\u0000-\u001F\u007F]/.test(trimmed)
+  ) {
+    return fallback;
+  }
+  try {
+    const parsed = new URL(trimmed, "http://localhost.local");
+    if (parsed.origin !== "http://localhost.local") {
+      return fallback;
+    }
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    return fallback;
+  }
+}
 
 export const emailSchema = z
   .string()

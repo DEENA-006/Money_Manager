@@ -9,6 +9,10 @@ import {
 } from "@/lib/money/amount";
 import type { LocalCategory, LocalTransaction } from "@/lib/offline/db";
 import type { StudioReportModel } from "@/lib/reports/reports";
+import {
+  configurePdfUnicodeFonts,
+  type PdfFontController,
+} from "@/lib/export/pdf-fonts";
 
 export interface ExportCategoryRow {
   categoryId: string;
@@ -159,6 +163,19 @@ export async function generateExportExcelBuffer(params: {
   return buf as ArrayBuffer;
 }
 
+function buildPdfTableTheme(pdfFonts: PdfFontController) {
+  return {
+    styles: { font: pdfFonts.baseFont },
+    headStyles: { font: pdfFonts.baseFont, fontStyle: "bold" as const },
+    didParseCell: (data: { cell: { text: string[]; styles: { font: string } } }) => {
+      const txt = Array.isArray(data.cell.text) ? data.cell.text.join(" ") : "";
+      if (txt) {
+        data.cell.styles.font = pdfFonts.pickFont(txt);
+      }
+    },
+  };
+}
+
 export async function generateExportPdfBuffer(params: {
   report: ExportReportSummary;
   categories: LocalCategory[];
@@ -173,32 +190,64 @@ export async function generateExportPdfBuffer(params: {
   const autoTable = (await import("jspdf-autotable")).default;
   const catMap = new Map(categories.map((c) => [c.id, c]));
 
-  const doc = new jsPDF({ orientation: "portrait", unit: "pt", format: "a4" });
+  const txSlice = report.transactions.slice(0, 500).map((tx) => {
+    const cat = tx.category_id ? catMap.get(tx.category_id) : undefined;
+    return {
+      tx,
+      catLabel: cat ? resolveCategoryLabel(cat, locale) : uncategorizedLabel,
+      amountStr: formatCurrency(String(tx.amount), {
+        currency: tx.currency || currency,
+        numberFormat,
+        locale,
+      }),
+    };
+  });
+
+  const summaryMoney = {
+    income: formatCurrency(report.totalIncome, { currency, numberFormat, locale }),
+    expense: formatCurrency(report.totalExpense, { currency, numberFormat, locale }),
+    net: formatCurrency(report.netBalance, { currency, numberFormat, locale }),
+    goalTransfers: formatCurrency(report.goalTransfersTotal, {
+      currency,
+      numberFormat,
+      locale,
+    }),
+  };
+
+  const doc = new jsPDF({
+    orientation: "portrait",
+    unit: "pt",
+    format: "a4",
+    compress: true,
+  });
+
+  const sampleTexts = [
+    summaryMoney.income,
+    uncategorizedLabel,
+    ...report.categorySummary.map((r) => r.label),
+    ...txSlice.flatMap((r) => [r.catLabel, r.tx.item ?? "", r.amountStr]),
+  ];
+  const pdfFonts = await configurePdfUnicodeFonts(doc, sampleTexts);
+  const tableTheme = buildPdfTableTheme(pdfFonts);
+  const fmt = (decimalStr: string, cur = currency) =>
+    formatPdfMoney(decimalStr, cur, numberFormat, locale, pdfFonts.unicodeReady);
+  const lbl = (raw: string, fallback: string) =>
+    toPdfSafeLabel(raw, fallback, pdfFonts.unicodeReady);
+
   doc.setFontSize(16);
-  doc.text("Money Manager Statement", 40, 44);
+  pdfFonts.drawText(doc, "Money Manager Statement", 40, 44, "bold");
   doc.setFontSize(10);
-  doc.text(`Period: ${report.startDate} to ${report.endDate}`, 40, 62);
+  pdfFonts.drawText(doc, `Period: ${report.startDate} to ${report.endDate}`, 40, 62);
 
   autoTable(doc, {
+    ...tableTheme,
     startY: 76,
     head: [["Metric", "Amount"]],
     body: [
-      [
-        "Total Income",
-        formatCurrency(report.totalIncome, { currency, numberFormat, locale }),
-      ],
-      [
-        "Total Expenses",
-        formatCurrency(report.totalExpense, { currency, numberFormat, locale }),
-      ],
-      [
-        "Net Balance",
-        formatCurrency(report.netBalance, { currency, numberFormat, locale }),
-      ],
-      [
-        "Goal Transfers",
-        formatCurrency(report.goalTransfersTotal, { currency, numberFormat, locale }),
-      ],
+      ["Total Income", fmt(report.totalIncome)],
+      ["Total Expenses", fmt(report.totalExpense)],
+      ["Net Balance", fmt(report.netBalance)],
+      ["Goal Transfers", fmt(report.goalTransfersTotal)],
     ],
   });
 
@@ -208,12 +257,13 @@ export async function generateExportPdfBuffer(params: {
 
   if (report.categorySummary.length > 0) {
     autoTable(doc, {
+      ...tableTheme,
       startY: afterSummaryY,
       head: [["Category", "Entries", "Total", "Share"]],
-      body: report.categorySummary.map((r) => [
-        r.label,
+      body: report.categorySummary.map((r, idx) => [
+        lbl(r.label, `Category ${idx + 1}`),
         String(r.count),
-        formatCurrency(r.expenseDecimal, { currency, numberFormat, locale }),
+        fmt(r.expenseDecimal),
         `${r.percentage}%`,
       ]),
     });
@@ -224,22 +274,16 @@ export async function generateExportPdfBuffer(params: {
       ?.finalY ?? afterSummaryY) + 18;
 
   autoTable(doc, {
+    ...tableTheme,
     startY: afterCatsY,
     head: [["Date", "Type", "Category", "Item", "Amount"]],
-    body: report.transactions.slice(0, 500).map((tx) => {
-      const cat = tx.category_id ? catMap.get(tx.category_id) : undefined;
-      return [
-        tx.tx_date,
-        tx.type,
-        cat ? resolveCategoryLabel(cat, locale) : uncategorizedLabel,
-        tx.item ?? "-",
-        formatCurrency(String(tx.amount), {
-          currency: tx.currency || currency,
-          numberFormat,
-          locale,
-        }),
-      ];
-    }),
+    body: txSlice.map((entry, idx) => [
+      entry.tx.tx_date,
+      entry.tx.type,
+      lbl(entry.catLabel, `Category ${idx + 1}`),
+      lbl(entry.tx.item ?? "-", "-"),
+      fmt(String(entry.tx.amount), entry.tx.currency || currency),
+    ]),
   });
 
   return doc.output("arraybuffer");
@@ -249,15 +293,22 @@ function formatPdfMoney(
   decimalStr: string,
   currency: string,
   numberFormat: NumberFormatMode,
-  locale: AppLocale
+  locale: AppLocale,
+  unicodeReady = false
 ): string {
-  // Replace currency symbols outside built-in WinAnsi Helvetica glyph tables with ASCII currency code
   const formatted = formatCurrency(decimalStr, { currency, numberFormat, locale });
+  if (unicodeReady) {
+    return formatted;
+  }
   return formatted.replace(/[₹€£]/g, `${currency} `);
 }
 
-function toPdfSafeLabel(raw: string, fallback: string): string {
-  const asciiOnly = raw.replace(/[^\x20-\x7E]/g, "").trim();
+function toPdfSafeLabel(raw: string, fallback: string, unicodeReady = false): string {
+  const trimmed = raw.trim();
+  if (unicodeReady) {
+    return trimmed.length > 0 ? trimmed : fallback;
+  }
+  const asciiOnly = trimmed.replace(/[^\x20-\x7E]/g, "").trim();
   return asciiOnly.length > 0 ? asciiOnly : fallback;
 }
 
@@ -345,18 +396,37 @@ export async function generateStudioReportPdfBuffer(params: {
   const { jsPDF } = await import("jspdf");
   const autoTable = (await import("jspdf-autotable")).default;
 
-  const doc = new jsPDF({ orientation: "portrait", unit: "pt", format: "a4" });
-  const heading = toPdfSafeLabel(
-    title ?? "Money Manager Financial Report",
-    "Money Manager Financial Report"
-  );
+  const doc = new jsPDF({
+    orientation: "portrait",
+    unit: "pt",
+    format: "a4",
+    compress: true,
+  });
+
+  const rawHeading = title ?? "Money Manager Financial Report";
+  const sampleTexts = [
+    rawHeading,
+    formatCurrency(report.totals.incomeDecimal, { currency, numberFormat, locale }),
+    ...report.categoryBreakdown.map((r) => r.label),
+    ...report.pivotRows.map((r) => r.label),
+    ...report.topExpenses.flatMap((e) => [e.item ?? "", e.categoryLabel]),
+  ];
+  const pdfFonts = await configurePdfUnicodeFonts(doc, sampleTexts);
+  const tableTheme = buildPdfTableTheme(pdfFonts);
+  const fmt = (decimalStr: string) =>
+    formatPdfMoney(decimalStr, currency, numberFormat, locale, pdfFonts.unicodeReady);
+  const lbl = (raw: string, fallback: string) =>
+    toPdfSafeLabel(raw, fallback, pdfFonts.unicodeReady);
+
+  const heading = lbl(rawHeading, "Money Manager Financial Report");
   doc.setFontSize(16);
   doc.setTextColor(17, 34, 23);
-  doc.text(heading, 40, 42);
+  pdfFonts.drawText(doc, heading, 40, 42, "bold");
 
   doc.setFontSize(9.5);
   doc.setTextColor(75, 92, 82);
-  doc.text(
+  pdfFonts.drawText(
+    doc,
     `Period: ${report.filters.dateFrom} to ${report.filters.dateTo} | Mode: ${report.filters.tab.toUpperCase()} | As of: ${report.asOfIso.slice(0, 16).replace("T", " ")} UTC`,
     40,
     58
@@ -369,7 +439,7 @@ export async function generateStudioReportPdfBuffer(params: {
   doc.roundedRect(40, chartTop, 515, 86, 6, 6, "FD");
   doc.setFontSize(10);
   doc.setTextColor(17, 34, 23);
-  doc.text("Cashflow Visual Overview", 52, chartTop + 18);
+  pdfFonts.drawText(doc, "Cashflow Visual Overview", 52, chartTop + 18, "bold");
 
   const inVal = Math.max(0, Number(report.totals.incomeDecimal));
   const outVal = Math.max(0, Number(report.totals.expenseDecimal));
@@ -378,58 +448,30 @@ export async function generateStudioReportPdfBuffer(params: {
 
   doc.setFontSize(8.5);
   doc.setTextColor(34, 84, 61);
-  doc.text("Income", 52, chartTop + 38);
+  pdfFonts.drawText(doc, "Income", 52, chartTop + 38);
   doc.setFillColor(22, 133, 86);
   doc.rect(120, chartTop + 30, Math.max(4, (inVal / maxBar) * maxBarWidth), 10, "F");
-  doc.text(
-    formatPdfMoney(report.totals.incomeDecimal, currency, numberFormat, locale),
-    430,
-    chartTop + 38
-  );
+  pdfFonts.drawText(doc, fmt(report.totals.incomeDecimal), 430, chartTop + 38);
 
   doc.setTextColor(153, 45, 45);
-  doc.text("Expenses", 52, chartTop + 56);
+  pdfFonts.drawText(doc, "Expenses", 52, chartTop + 56);
   doc.setFillColor(209, 67, 67);
   doc.rect(120, chartTop + 48, Math.max(4, (outVal / maxBar) * maxBarWidth), 10, "F");
-  doc.text(
-    formatPdfMoney(report.totals.expenseDecimal, currency, numberFormat, locale),
-    430,
-    chartTop + 56
-  );
+  pdfFonts.drawText(doc, fmt(report.totals.expenseDecimal), 430, chartTop + 56);
 
   doc.setTextColor(35, 52, 42);
-  doc.text("Net Balance", 52, chartTop + 74);
-  doc.text(
-    formatPdfMoney(report.totals.balanceDecimal, currency, numberFormat, locale),
-    430,
-    chartTop + 74
-  );
+  pdfFonts.drawText(doc, "Net Balance", 52, chartTop + 74);
+  pdfFonts.drawText(doc, fmt(report.totals.balanceDecimal), 430, chartTop + 74);
 
   autoTable(doc, {
+    ...tableTheme,
     startY: chartTop + 100,
     head: [["Metric", "Amount"]],
     body: [
-      [
-        "Total Income",
-        formatPdfMoney(report.totals.incomeDecimal, currency, numberFormat, locale),
-      ],
-      [
-        "Total Expenses",
-        formatPdfMoney(report.totals.expenseDecimal, currency, numberFormat, locale),
-      ],
-      [
-        "Net Balance",
-        formatPdfMoney(report.totals.balanceDecimal, currency, numberFormat, locale),
-      ],
-      [
-        "Goal Transfers",
-        formatPdfMoney(
-          report.totals.goalTransfersDecimal,
-          currency,
-          numberFormat,
-          locale
-        ),
-      ],
+      ["Total Income", fmt(report.totals.incomeDecimal)],
+      ["Total Expenses", fmt(report.totals.expenseDecimal)],
+      ["Net Balance", fmt(report.totals.balanceDecimal)],
+      ["Goal Transfers", fmt(report.totals.goalTransfersDecimal)],
       [
         "Savings Rate",
         report.totals.savingsRate !== null ? `${report.totals.savingsRate}%` : "-",
@@ -447,15 +489,16 @@ export async function generateStudioReportPdfBuffer(params: {
   if (topCats.length > 0 && nextY < 680) {
     doc.setFontSize(10.5);
     doc.setTextColor(17, 34, 23);
-    doc.text("Top Spending Categories Chart", 40, nextY);
+    pdfFonts.drawText(doc, "Top Spending Categories Chart", 40, nextY, "bold");
     nextY += 12;
 
     topCats.forEach((cat, idx) => {
       const y = nextY + idx * 16;
       doc.setFontSize(8.5);
       doc.setTextColor(40, 48, 43);
-      doc.text(
-        toPdfSafeLabel(cat.label, `Category ${idx + 1}`).slice(0, 18),
+      pdfFonts.drawText(
+        doc,
+        lbl(cat.label, `Category ${idx + 1}`).slice(0, 18),
         40,
         y + 8
       );
@@ -463,8 +506,9 @@ export async function generateStudioReportPdfBuffer(params: {
       doc.rect(145, y + 1, 240, 8, "F");
       doc.setFillColor(22, 133, 86);
       doc.rect(145, y + 1, Math.max(3, (cat.percentage / 100) * 240), 8, "F");
-      doc.text(
-        `${formatPdfMoney(cat.amountDecimal, currency, numberFormat, locale)} (${cat.percentage}%)`,
+      pdfFonts.drawText(
+        doc,
+        `${fmt(cat.amountDecimal)} (${cat.percentage}%)`,
         395,
         y + 8
       );
@@ -474,11 +518,12 @@ export async function generateStudioReportPdfBuffer(params: {
 
   if (report.categoryBreakdown.length > 0) {
     autoTable(doc, {
+      ...tableTheme,
       startY: nextY,
       head: [["Category", "Amount", "Share", "Entries"]],
       body: report.categoryBreakdown.map((r, idx) => [
-        toPdfSafeLabel(r.label, `Category ${idx + 1}`),
-        formatPdfMoney(r.amountDecimal, currency, numberFormat, locale),
+        lbl(r.label, `Category ${idx + 1}`),
+        fmt(r.amountDecimal),
         `${r.percentage}%`,
         String(r.count),
       ]),
@@ -490,34 +535,23 @@ export async function generateStudioReportPdfBuffer(params: {
 
   if (report.pivotRows.length > 0) {
     autoTable(doc, {
+      ...tableTheme,
       startY: nextY,
       head: [["Category", ...report.pivotMonths, "Total"]],
       body: [
         ...report.pivotRows
           .slice(0, 15)
           .map((r, idx) => [
-            toPdfSafeLabel(r.label, `Category ${idx + 1}`),
-            ...report.pivotMonths.map((m) =>
-              formatPdfMoney(
-                r.monthTotalsDecimal[m] ?? "0.00",
-                currency,
-                numberFormat,
-                locale
-              )
-            ),
-            formatPdfMoney(r.totalDecimal, currency, numberFormat, locale),
+            lbl(r.label, `Category ${idx + 1}`),
+            ...report.pivotMonths.map((m) => fmt(r.monthTotalsDecimal[m] ?? "0.00")),
+            fmt(r.totalDecimal),
           ]),
         [
           "Total",
           ...report.pivotMonths.map((m) =>
-            formatPdfMoney(
-              report.pivotColumnTotalsDecimal[m] ?? "0.00",
-              currency,
-              numberFormat,
-              locale
-            )
+            fmt(report.pivotColumnTotalsDecimal[m] ?? "0.00")
           ),
-          formatPdfMoney(report.pivotGrandTotalDecimal, currency, numberFormat, locale),
+          fmt(report.pivotGrandTotalDecimal),
         ],
       ],
     });
@@ -528,13 +562,14 @@ export async function generateStudioReportPdfBuffer(params: {
 
   if (report.topExpenses.length > 0) {
     autoTable(doc, {
+      ...tableTheme,
       startY: nextY,
       head: [["Date", "Item", "Category", "Amount"]],
       body: report.topExpenses.map((e, idx) => [
         e.txDate,
-        toPdfSafeLabel(e.item ?? "-", `Expense ${idx + 1}`),
-        toPdfSafeLabel(e.categoryLabel, "Other"),
-        formatPdfMoney(e.amountDecimal, currency, numberFormat, locale),
+        lbl(e.item ?? "-", `Expense ${idx + 1}`),
+        lbl(e.categoryLabel, "Other"),
+        fmt(e.amountDecimal),
       ]),
     });
   }

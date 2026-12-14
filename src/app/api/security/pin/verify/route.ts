@@ -5,11 +5,17 @@ import {
   UNLOCK_COOKIE_NAME,
   verifyPin,
 } from "@/lib/security/pin";
+import { checkSensitiveRateLimit } from "@/lib/security/rate-limit";
 import { pinVerifySchema } from "@/lib/validation/phase6";
 
 export async function POST(request: Request) {
   const { errorResponse, supabase, user } = await requireAuthenticatedApi();
   if (errorResponse) return errorResponse;
+
+  const allowed = await checkSensitiveRateLimit(supabase, "pin_verify", 10, 900);
+  if (!allowed) {
+    return NextResponse.json({ error: "rate_limited" }, { status: 429 });
+  }
 
   let body: unknown;
   try {

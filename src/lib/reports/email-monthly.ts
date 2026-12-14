@@ -5,6 +5,9 @@ import { normalizeLocale, translate } from "@/lib/i18n";
 import { formatCurrency, type NumberFormatMode } from "@/lib/format/currency";
 import { shiftMonthKey } from "@/lib/dashboard/aggregations";
 import { generateStudioReportPdfBuffer } from "@/lib/export/reports";
+import { registerNodePdfFontLoader } from "@/lib/export/node-font-loader";
+
+registerNodePdfFontLoader();
 import type { BudgetRecord, SavingsGoalRecord } from "@/lib/decisions/types";
 import type { LocalCategory, LocalTransaction } from "@/lib/offline/db";
 import { daysInMonth } from "@/lib/recurring/schedule";
