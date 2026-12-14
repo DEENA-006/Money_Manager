@@ -24,7 +24,6 @@ import type {
   NeedsWantsSplit,
 } from "@/lib/dashboard/aggregations";
 import { useI18n } from "@/components/providers/i18n-provider";
-import { useMotion } from "@/lib/motion";
 
 function getPatternFill(
   pattern: ChartPatternKind,
@@ -48,7 +47,6 @@ export function TotalBalanceChart({
   locale: AppLocale;
 }) {
   const gradientId = React.useId().replace(/:/g, "");
-  const { isFull, durations } = useMotion();
 
   return (
     <ResponsiveContainer
@@ -115,8 +113,7 @@ export function TotalBalanceChart({
             stroke: "var(--card)",
             strokeWidth: 2,
           }}
-          isAnimationActive={isFull}
-          animationDuration={isFull ? durations.base : 0}
+          isAnimationActive={false}
         />
       </AreaChart>
     </ResponsiveContainer>
@@ -135,7 +132,6 @@ export function MonthlySpendDonutChart({
   locale: AppLocale;
 }) {
   const uid = React.useId().replace(/:/g, "");
-  const { isFull, durations } = useMotion();
 
   return (
     <ResponsiveContainer
@@ -196,8 +192,7 @@ export function MonthlySpendDonutChart({
           paddingAngle={2}
           stroke="var(--card)"
           strokeWidth={2}
-          isAnimationActive={isFull}
-          animationDuration={isFull ? durations.base : 0}
+          isAnimationActive={false}
         >
           {slices.map((slice, idx) => (
             <Cell
@@ -243,7 +238,6 @@ export function ProfitOverviewChart({
   locale: AppLocale;
 }) {
   const gradientId = React.useId().replace(/:/g, "");
-  const { isFull, durations } = useMotion();
 
   return (
     <ResponsiveContainer
@@ -311,8 +305,7 @@ export function ProfitOverviewChart({
             stroke: "var(--card)",
             strokeWidth: 2,
           }}
-          isAnimationActive={isFull}
-          animationDuration={isFull ? durations.base : 0}
+          isAnimationActive={false}
         />
       </AreaChart>
     </ResponsiveContainer>
@@ -332,7 +325,6 @@ export function NeedsWantsDonutChart({
 }) {
   const { t } = useI18n();
   const uid = React.useId().replace(/:/g, "");
-  const { isFull, durations } = useMotion();
 
   return (
     <ResponsiveContainer
@@ -380,8 +372,7 @@ export function NeedsWantsDonutChart({
           paddingAngle={2}
           stroke="var(--card)"
           strokeWidth={2}
-          isAnimationActive={isFull}
-          animationDuration={isFull ? durations.base : 0}
+          isAnimationActive={false}
         >
           {split.slices.map((slice, idx) => (
             <Cell

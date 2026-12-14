@@ -1,9 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { getLocalDb } from "@/lib/offline/db";
-import { flushPendingPaletteForUser } from "@/lib/offline/palette-sync";
-import { flushOutboxForUser, type SyncStatus } from "@/lib/offline/sync";
+import type { SyncStatus } from "@/lib/offline/sync";
 
 interface SyncContextValue {
   status: SyncStatus;
@@ -53,6 +51,7 @@ export function SyncProvider({
       setStatus("synced");
       return;
     }
+    const { getLocalDb } = await import("@/lib/offline/db");
     const db = getLocalDb();
     const pending = await db.outbox.where("user_id").equals(userId).toArray();
     setPendingCount(pending.length);
@@ -67,6 +66,10 @@ export function SyncProvider({
 
   const syncNow = React.useCallback(async () => {
     if (!userId) return;
+    const [{ flushOutboxForUser }, { flushPendingPaletteForUser }] = await Promise.all([
+      import("@/lib/offline/sync"),
+      import("@/lib/offline/palette-sync"),
+    ]);
     const [result] = await Promise.all([
       flushOutboxForUser(userId),
       flushPendingPaletteForUser(userId),
@@ -85,6 +88,7 @@ export function SyncProvider({
         setStatus("synced");
         return;
       }
+      const { getLocalDb } = await import("@/lib/offline/db");
       const db = getLocalDb();
       const pending = await db.outbox.where("user_id").equals(userId).toArray();
       if (!active) return;
@@ -97,16 +101,45 @@ export function SyncProvider({
         setStatus("pending");
       }
     };
-    void run();
+    const hasHints = () => {
+      if (typeof window === "undefined") return false;
+      try {
+        return (
+          !navigator.onLine ||
+          window.localStorage.getItem("mm_outbox_pending") === "1" ||
+          Boolean(window.localStorage.getItem("mm_palette_pending"))
+        );
+      } catch {
+        return false;
+      }
+    };
+    const timer = window.setTimeout(() => void run(), hasHints() ? 80 : 5200);
     return () => {
       active = false;
+      window.clearTimeout(timer);
     };
   }, [userId]);
 
   React.useEffect(() => {
     if (!userId || !isOnline) return;
     let active = true;
+    const hasSyncHints = () => {
+      if (typeof window === "undefined") return false;
+      try {
+        return (
+          window.localStorage.getItem("mm_outbox_pending") === "1" ||
+          Boolean(window.localStorage.getItem("mm_palette_pending"))
+        );
+      } catch {
+        return false;
+      }
+    };
     const run = async () => {
+      const [{ flushOutboxForUser }, { flushPendingPaletteForUser }] =
+        await Promise.all([
+          import("@/lib/offline/sync"),
+          import("@/lib/offline/palette-sync"),
+        ]);
       const [result] = await Promise.all([
         flushOutboxForUser(userId),
         flushPendingPaletteForUser(userId),
@@ -115,9 +148,10 @@ export function SyncProvider({
       setStatus(result.status);
       setPendingCount(result.pendingCount);
     };
-    void run();
+    const timer = window.setTimeout(() => void run(), hasSyncHints() ? 100 : 5200);
     return () => {
       active = false;
+      window.clearTimeout(timer);
     };
   }, [userId, isOnline]);
 

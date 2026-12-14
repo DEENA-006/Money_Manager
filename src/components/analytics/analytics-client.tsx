@@ -24,7 +24,7 @@ import {
   YAxis,
 } from "recharts";
 import { APP_CONFIG } from "@/config/app";
-import { LOCALE_LABELS } from "@/lib/i18n";
+import { LOCALE_LABELS } from "@/lib/i18n/config";
 import {
   formatDateInTimezone,
   getLocalDateKeyInTimezone,
@@ -74,6 +74,14 @@ import { NeedsWantsCard } from "@/components/analytics/needs-wants-card";
 import { MemberFilterBar } from "@/components/household/member-filter-bar";
 import { FloatingAddButton } from "@/components/transactions/floating-add-button";
 import { LazyQuickAddSheet } from "@/components/transactions/lazy-overlays";
+import { RollingCurrency } from "@/components/motion/rolling-number";
+import { ScrollSnapCarousel } from "@/components/motion/scroll-snap-carousel";
+import {
+  getElementRectSnapshot,
+  useChangedHighlight,
+  useMotion,
+  type OriginRectSnapshot,
+} from "@/lib/motion";
 import { cn } from "@/lib/utils";
 
 export interface AnalyticsClientProps {
@@ -132,11 +140,44 @@ export function AnalyticsClient({
 }: AnalyticsClientProps) {
   const { locale, t } = useI18n();
   const { isOnline } = useSync();
+  const { isOff, isReduced } = useMotion();
   const bcp47 = LOCALE_LABELS[locale]?.bcp47 ?? "en-US";
   const uid = React.useId().replace(/:/g, "");
 
   const workspace = useWorkspaceData(userId, initialSettings, initialSummaries);
   const [sheetOpen, setSheetOpen] = React.useState(false);
+  const [sheetMounted, setSheetMounted] = React.useState(false);
+  const [sheetOriginRect, setSheetOriginRect] =
+    React.useState<OriginRectSnapshot | null>(null);
+  const sheetTriggerRef = React.useRef<HTMLElement | null>(null);
+  const openQuickAddSheet = React.useCallback((triggerEl?: HTMLElement | null) => {
+    sheetTriggerRef.current = triggerEl ?? null;
+    setSheetOriginRect(getElementRectSnapshot(triggerEl ?? null));
+    setSheetMounted(true);
+    setSheetOpen(true);
+  }, []);
+
+  const [periodFading, setPeriodFading] = React.useState(false);
+  const periodFadeTimerRef = React.useRef<number | null>(null);
+  React.useEffect(
+    () => () => {
+      if (periodFadeTimerRef.current !== null) {
+        window.clearTimeout(periodFadeTimerRef.current);
+      }
+    },
+    []
+  );
+  const triggerPeriodFade = React.useCallback(() => {
+    if (isOff) return;
+    setPeriodFading(true);
+    if (periodFadeTimerRef.current !== null) {
+      window.clearTimeout(periodFadeTimerRef.current);
+    }
+    periodFadeTimerRef.current = window.setTimeout(
+      () => setPeriodFading(false),
+      isReduced ? 120 : 220
+    );
+  }, [isOff, isReduced]);
 
   const effectiveSettings = workspace.settings ?? initialSettings;
   const timezone = effectiveSettings?.timezone ?? APP_CONFIG.defaultTimezone;
@@ -311,6 +352,9 @@ export function AnalyticsClient({
 
   const comparison = computeMonthOverMonthChange(totals.netMinor, prevTotals.netMinor);
   const savingsRate = computeSavingsRate(totals.netMinor, totals.incomeMinor);
+  const changedIncome = useChangedHighlight(totals.income, !isLoading);
+  const changedExpense = useChangedHighlight(totals.expense, !isLoading);
+  const changedNet = useChangedHighlight(totals.net, !isLoading);
 
   const categorySpend = React.useMemo(() => {
     if (!remoteOverride?.summary) return viewModel.categorySpend;
@@ -498,8 +542,14 @@ export function AnalyticsClient({
           todayDate={todayDate}
           weekStartDay={weekStartDay}
           locale={locale}
-          onModeChange={setPeriodMode}
-          onAnchorChange={setAnchorDate}
+          onModeChange={(next) => {
+            setPeriodMode(next);
+            triggerPeriodFade();
+          }}
+          onAnchorChange={(next) => {
+            setAnchorDate(next);
+            triggerPeriodFade();
+          }}
         />
         {isMultiMemberHousehold && (
           <MemberFilterBar
@@ -512,29 +562,57 @@ export function AnalyticsClient({
 
         {/* Period Summary KPI Strip (exact parity with / and /history) */}
         <section
+          key={`analytics-kpi-${periodMode}`}
           aria-label={t("analytics.kpiSummaryLabel")}
           data-testid="analytics-kpi-strip"
-          className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 lg:gap-4"
+          className={cn(
+            "grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 lg:gap-4",
+            periodFading && "mm-period-fade"
+          )}
         >
-          <div className="card-soft-surface w-full min-w-0 rounded-[18px] bg-card p-4">
+          <div
+            style={{ "--stagger-index": 0 } as React.CSSProperties}
+            data-changed={changedIncome ? "true" : "false"}
+            className="card-soft-surface mm-change-glow mm-stagger w-full min-w-0 rounded-[18px] bg-card p-4"
+          >
             <p className="break-words text-xs font-medium text-muted-foreground">
               {t("analytics.incomeLabel")}
             </p>
             <p className="mt-1 font-display text-xl font-bold text-income tabular-nums">
-              {formatCurrency(totals.income, { currency, numberFormat, locale })}
+              <RollingCurrency
+                value={totals.income}
+                currency={currency}
+                numberFormat={numberFormat}
+                locale={locale}
+                ready={!isLoading}
+              />
             </p>
           </div>
 
-          <div className="card-soft-surface w-full min-w-0 rounded-[18px] bg-card p-4">
+          <div
+            style={{ "--stagger-index": 1 } as React.CSSProperties}
+            data-changed={changedExpense ? "true" : "false"}
+            className="card-soft-surface mm-change-glow mm-stagger w-full min-w-0 rounded-[18px] bg-card p-4"
+          >
             <p className="break-words text-xs font-medium text-muted-foreground">
               {t("analytics.expenseLabel")}
             </p>
             <p className="mt-1 font-display text-xl font-bold text-expense tabular-nums">
-              {formatCurrency(totals.expense, { currency, numberFormat, locale })}
+              <RollingCurrency
+                value={totals.expense}
+                currency={currency}
+                numberFormat={numberFormat}
+                locale={locale}
+                ready={!isLoading}
+              />
             </p>
           </div>
 
-          <div className="card-soft-surface w-full min-w-0 rounded-[18px] bg-card p-4">
+          <div
+            style={{ "--stagger-index": 2 } as React.CSSProperties}
+            data-changed={changedNet ? "true" : "false"}
+            className="card-soft-surface mm-change-glow mm-stagger w-full min-w-0 rounded-[18px] bg-card p-4"
+          >
             <div className="flex min-w-0 items-center justify-between gap-1">
               <p className="break-words text-xs font-medium text-muted-foreground">
                 {t("analytics.balanceLabel")}
@@ -545,11 +623,20 @@ export function AnalyticsClient({
               />
             </div>
             <p className="mt-1 font-display text-xl font-bold text-foreground tabular-nums">
-              {formatCurrency(totals.net, { currency, numberFormat, locale })}
+              <RollingCurrency
+                value={totals.net}
+                currency={currency}
+                numberFormat={numberFormat}
+                locale={locale}
+                ready={!isLoading}
+              />
             </p>
           </div>
 
-          <div className="card-soft-surface w-full min-w-0 rounded-[18px] bg-card p-4">
+          <div
+            style={{ "--stagger-index": 3 } as React.CSSProperties}
+            className="card-soft-surface mm-stagger w-full min-w-0 rounded-[18px] bg-card p-4"
+          >
             <p className="break-words text-xs font-medium text-muted-foreground">
               {t("analytics.savingsRateLabel")}
             </p>
@@ -576,7 +663,7 @@ export function AnalyticsClient({
                 numberFormat={numberFormat}
                 locale={locale}
                 onRetry={() => void workspace.reload()}
-                onAddTransaction={() => setSheetOpen(true)}
+                onAddTransaction={() => openQuickAddSheet()}
               />
             </div>
 
@@ -600,7 +687,7 @@ export function AnalyticsClient({
                     </p>
                     <button
                       type="button"
-                      onClick={() => setSheetOpen(true)}
+                      onClick={() => openQuickAddSheet()}
                       className="btn-brand-primary mt-3 inline-flex min-h-11 cursor-pointer items-center rounded-xl px-4 text-xs font-semibold"
                     >
                       {t("dashboard.addTransactionCta")}
@@ -611,7 +698,7 @@ export function AnalyticsClient({
                     data-testid="analytics-day-timeline"
                     className="relative space-y-2.5 before:absolute before:bottom-3 before:left-5 before:top-3 before:w-px before:bg-border"
                   >
-                    {dayTimelineEntries.map((tx) => {
+                    {dayTimelineEntries.map((tx, idx) => {
                       const cat = tx.category_id
                         ? categoryMap.get(tx.category_id)
                         : undefined;
@@ -630,7 +717,15 @@ export function AnalyticsClient({
                       return (
                         <li
                           key={tx.id}
-                          className="relative flex items-center justify-between gap-3 pl-11"
+                          style={
+                            idx < 8
+                              ? ({ "--stagger-index": idx } as React.CSSProperties)
+                              : undefined
+                          }
+                          className={cn(
+                            "relative flex items-center justify-between gap-3 pl-11",
+                            idx < 8 && "mm-stagger"
+                          )}
                         >
                           <span
                             className={cn(
@@ -937,7 +1032,7 @@ export function AnalyticsClient({
                     </p>
                     <button
                       type="button"
-                      onClick={() => setSheetOpen(true)}
+                      onClick={() => openQuickAddSheet()}
                       className="btn-brand-primary mt-3 inline-flex min-h-11 cursor-pointer items-center rounded-xl px-4 text-xs font-semibold"
                     >
                       {t("dashboard.addTransactionCta")}
@@ -1142,9 +1237,19 @@ export function AnalyticsClient({
 
         {/* Shared Period Category Pie & Needs vs Wants Split */}
         {periodMode !== "day" && (
-          <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-            <div className="w-full min-w-0">
+          <ScrollSnapCarousel
+            ariaLabel={t("analytics.categoryBreakdownTitle")}
+            trackTestId="analytics-charts-carousel"
+            desktopBreakpoint="md"
+            desktopGridClassName="md:grid md:grid-cols-2 md:gap-5 md:overflow-visible md:pb-0"
+            slideClassName="w-[86%] shrink-0 snap-start md:w-auto"
+            itemLabels={[
+              t("analytics.categoryBreakdownTitle"),
+              t("analytics.needsWantsTitle"),
+            ]}
+            items={[
               <MonthlySpendCard
+                key="cat-breakdown"
                 loading={isLoading}
                 error={workspace.error}
                 titleOverride={t("analytics.categoryBreakdownTitle")}
@@ -1154,11 +1259,10 @@ export function AnalyticsClient({
                 numberFormat={numberFormat}
                 locale={locale}
                 onRetry={() => void workspace.reload()}
-                onAddTransaction={() => setSheetOpen(true)}
-              />
-            </div>
-            <div className="w-full min-w-0">
+                onAddTransaction={() => openQuickAddSheet()}
+              />,
               <NeedsWantsCard
+                key="needs-wants"
                 loading={isLoading}
                 error={workspace.error}
                 split={needsWants}
@@ -1166,10 +1270,10 @@ export function AnalyticsClient({
                 numberFormat={numberFormat}
                 locale={locale}
                 onRetry={() => void workspace.reload()}
-                onAddTransaction={() => setSheetOpen(true)}
-              />
-            </div>
-          </div>
+                onAddTransaction={() => openQuickAddSheet()}
+              />,
+            ]}
+          />
         )}
 
         {periodMode === "day" && (
@@ -1182,7 +1286,7 @@ export function AnalyticsClient({
               numberFormat={numberFormat}
               locale={locale}
               onRetry={() => void workspace.reload()}
-              onAddTransaction={() => setSheetOpen(true)}
+              onAddTransaction={() => openQuickAddSheet()}
             />
           </div>
         )}
@@ -1395,42 +1499,46 @@ export function AnalyticsClient({
         </div>
       </div>
 
-      <FloatingAddButton onClick={() => setSheetOpen(true)} />
+      <FloatingAddButton open={sheetOpen} onClick={openQuickAddSheet} />
 
-      <LazyQuickAddSheet
-        open={sheetOpen}
-        onClose={() => setSheetOpen(false)}
-        userId={userId}
-        settings={effectiveSettings}
-        categories={activeCategories}
-        shortcuts={activeShortcuts}
-        transactions={activeTransactions}
-        hasHousehold={hasHousehold}
-        initialDate={todayDate}
-        onTransactionSaved={(saved) => {
-          workspace.setTransactions((prev) => [
-            saved,
-            ...prev.filter((row) => row.id !== saved.id),
-          ]);
-          setRemoteCache({});
-          if (isOnline) {
-            void workspace.reload();
+      {sheetMounted && (
+        <LazyQuickAddSheet
+          open={sheetOpen}
+          onClose={() => setSheetOpen(false)}
+          originRect={sheetOriginRect}
+          triggerRef={sheetTriggerRef}
+          userId={userId}
+          settings={effectiveSettings}
+          categories={activeCategories}
+          shortcuts={activeShortcuts}
+          transactions={activeTransactions}
+          hasHousehold={hasHousehold}
+          initialDate={todayDate}
+          onTransactionSaved={(saved) => {
+            workspace.setTransactions((prev) => [
+              saved,
+              ...prev.filter((row) => row.id !== saved.id),
+            ]);
+            setRemoteCache({});
+            if (isOnline) {
+              void workspace.reload();
+            }
+          }}
+          onTransactionRemoved={(id) => {
+            workspace.setTransactions((prev) => prev.filter((row) => row.id !== id));
+            setRemoteCache({});
+            if (isOnline) {
+              void workspace.reload();
+            }
+          }}
+          onShortcutCreated={(shortcut) =>
+            workspace.setShortcuts((prev) => [...prev, shortcut])
           }
-        }}
-        onTransactionRemoved={(id) => {
-          workspace.setTransactions((prev) => prev.filter((row) => row.id !== id));
-          setRemoteCache({});
-          if (isOnline) {
-            void workspace.reload();
+          onShortcutDeleted={(id) =>
+            workspace.setShortcuts((prev) => prev.filter((row) => row.id !== id))
           }
-        }}
-        onShortcutCreated={(shortcut) =>
-          workspace.setShortcuts((prev) => [...prev, shortcut])
-        }
-        onShortcutDeleted={(id) =>
-          workspace.setShortcuts((prev) => prev.filter((row) => row.id !== id))
-        }
-      />
+        />
+      )}
     </AppShell>
   );
 }

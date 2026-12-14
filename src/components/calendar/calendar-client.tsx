@@ -12,7 +12,7 @@ import {
   Plus,
 } from "lucide-react";
 import { APP_CONFIG } from "@/config/app";
-import { LOCALE_LABELS } from "@/lib/i18n";
+import { LOCALE_LABELS } from "@/lib/i18n/config";
 import {
   formatDateInTimezone,
   getLocalDateKeyInTimezone,
@@ -44,6 +44,7 @@ import { WidgetCard } from "@/components/dashboard/shared-card-chrome";
 import { MemberFilterBar } from "@/components/household/member-filter-bar";
 import { FloatingAddButton } from "@/components/transactions/floating-add-button";
 import { LazyQuickAddSheet } from "@/components/transactions/lazy-overlays";
+import { getElementRectSnapshot, type OriginRectSnapshot } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 
 export interface CalendarClientProps {
@@ -98,6 +99,14 @@ export function CalendarClient({
   const [selectedDate, setSelectedDate] = React.useState(todayDate);
   const [memberFilter, setMemberFilter] = React.useState<MemberFilterValue>("all");
   const [sheetOpen, setSheetOpen] = React.useState(false);
+  const [sheetOriginRect, setSheetOriginRect] =
+    React.useState<OriginRectSnapshot | null>(null);
+  const sheetTriggerRef = React.useRef<HTMLElement | null>(null);
+  const openQuickAddSheet = React.useCallback((triggerEl?: HTMLElement | null) => {
+    sheetTriggerRef.current = triggerEl ?? null;
+    setSheetOriginRect(getElementRectSnapshot(triggerEl ?? null));
+    setSheetOpen(true);
+  }, []);
   const [togglingNoSpend, setTogglingNoSpend] = React.useState(false);
 
   const transactions =
@@ -565,11 +574,13 @@ export function CalendarClient({
         </div>
       </div>
 
-      <FloatingAddButton onClick={() => setSheetOpen(true)} />
+      <FloatingAddButton open={sheetOpen} onClick={openQuickAddSheet} />
       <LazyQuickAddSheet
         key={selectedDate}
         open={sheetOpen}
         onClose={() => setSheetOpen(false)}
+        originRect={sheetOriginRect}
+        triggerRef={sheetTriggerRef}
         userId={userId}
         settings={effectiveSettings}
         categories={categories}

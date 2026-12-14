@@ -15,7 +15,6 @@ import {
 } from "lucide-react";
 import { APP_CONFIG } from "@/config/app";
 import { getLocalDateKeyInTimezone } from "@/lib/datetime/timezone";
-import { formatCurrency } from "@/lib/format/currency";
 import {
   computePeriodTotals,
   filterTransactionsByMember,
@@ -27,16 +26,17 @@ import {
 } from "@/lib/streak/calendar";
 import type {
   LocalCategory,
+  LocalDailyLog,
   LocalSettings,
   LocalShortcut,
   LocalTransaction,
 } from "@/lib/offline/db";
+import { useWorkspaceData } from "@/lib/offline/use-workspace-data";
 import {
   saveTransactionOfflineFirst,
   toggleNoSpendingDayOfflineFirst,
   updateOrDeleteTransactionOfflineFirst,
 } from "@/lib/offline/sync";
-import { useWorkspaceData } from "@/lib/offline/use-workspace-data";
 import { useI18n } from "@/components/providers/i18n-provider";
 import { useSync } from "@/components/providers/sync-provider";
 import { AppShell } from "@/components/layout/app-shell";
@@ -47,6 +47,18 @@ import {
   LazyEditTransactionModal,
   LazyQuickAddSheet,
 } from "@/components/transactions/lazy-overlays";
+import { RollingCurrency } from "@/components/motion/rolling-number";
+import { LazyMilestoneCelebration } from "@/components/motion/lazy-celebration";
+import {
+  claimNextUncelebratedMilestone,
+  evaluateStreakMilestone,
+  getElementRectSnapshot,
+  runWithViewTransition,
+  useChangedHighlight,
+  useMotion,
+  type MilestoneEvent,
+  type OriginRectSnapshot,
+} from "@/lib/motion";
 import { TodaySkeleton } from "@/components/ui/skeletons";
 import { cn } from "@/lib/utils";
 
@@ -59,6 +71,8 @@ export function TodayClient({
   initialCategories,
   initialShortcuts,
   initialTransactions,
+  initialDailyLogs,
+  deferInitialSync = false,
 }: {
   userId: string;
   userEmail: string | null;
@@ -68,11 +82,15 @@ export function TodayClient({
   initialCategories?: LocalCategory[];
   initialShortcuts?: LocalShortcut[];
   initialTransactions?: LocalTransaction[];
+  initialDailyLogs?: LocalDailyLog[];
+  deferInitialSync?: boolean;
 }) {
   const workspace = useWorkspaceData(userId, initialSettings, null, null, {
     categories: initialCategories,
     shortcuts: initialShortcuts,
     transactions: initialTransactions,
+    dailyLogs: initialDailyLogs,
+    deferSync: deferInitialSync,
   });
 
   return (
@@ -113,8 +131,45 @@ function TodayBody({
   const [calYear, setCalYear] = React.useState(() => Number(todayDate.split("-")[0]));
   const [calMonth, setCalMonth] = React.useState(() => Number(todayDate.split("-")[1]));
   const [selectedPastDate, setSelectedPastDate] = React.useState<string | null>(null);
+  const { mode: motionMode } = useMotion();
   const [editingTx, setEditingTx] = React.useState<LocalTransaction | null>(null);
+  const [activeTransitionTxId, setActiveTransitionTxId] = React.useState<string | null>(
+    null
+  );
+  const [editOriginRect, setEditOriginRect] = React.useState<OriginRectSnapshot | null>(
+    null
+  );
+  const editTriggerRef = React.useRef<HTMLElement | null>(null);
   const [sheetOpen, setSheetOpen] = React.useState(false);
+  const [sheetMounted, setSheetMounted] = React.useState(false);
+  const [sheetOriginRect, setSheetOriginRect] =
+    React.useState<OriginRectSnapshot | null>(null);
+  const sheetTriggerRef = React.useRef<HTMLElement | null>(null);
+
+  const openQuickAddSheet = React.useCallback((triggerEl?: HTMLElement | null) => {
+    sheetTriggerRef.current = triggerEl ?? null;
+    setSheetOriginRect(getElementRectSnapshot(triggerEl ?? null));
+    setSheetMounted(true);
+    setSheetOpen(true);
+  }, []);
+
+  const openEditWithTransition = React.useCallback(
+    (tx: LocalTransaction, triggerEl?: HTMLElement | null) => {
+      editTriggerRef.current = triggerEl ?? null;
+      setEditOriginRect(getElementRectSnapshot(triggerEl ?? null));
+      setActiveTransitionTxId(tx.id);
+      runWithViewTransition(
+        motionMode,
+        () => {
+          setEditingTx(tx);
+        },
+        () => {
+          setActiveTransitionTxId(null);
+        }
+      );
+    },
+    [motionMode]
+  );
   const [toast, setToast] = React.useState<{
     message: string;
     undoDeleteTx?: LocalTransaction;
@@ -204,6 +259,11 @@ function TodayBody({
     todayDate,
   ]);
 
+  const changedIn = useChangedHighlight(totalIn, !workspace.loading);
+  const changedOut = useChangedHighlight(totalOut, !workspace.loading);
+  const changedBalance = useChangedHighlight(balance, !workspace.loading);
+  const [celebration, setCelebration] = React.useState<MilestoneEvent | null>(null);
+
   const txDatesList = React.useMemo(() => {
     const set = new Set(
       workspace.transactions.filter((tx) => !tx.deleted_at).map((tx) => tx.tx_date)
@@ -229,6 +289,17 @@ function TodayBody({
       }),
     [txDatesList, noSpendDatesList, todayDate]
   );
+
+  React.useEffect(() => {
+    if (workspace.loading) return;
+    const candidate = evaluateStreakMilestone(streakSummary.streakDays);
+    if (!candidate) return;
+    const tId = window.setTimeout(() => {
+      const claimed = claimNextUncelebratedMilestone(userId, [candidate]);
+      if (claimed) setCelebration(claimed);
+    }, 0);
+    return () => window.clearTimeout(tId);
+  }, [workspace.loading, streakSummary.streakDays, userId]);
 
   const calendarCells = React.useMemo(
     () =>
@@ -401,6 +472,7 @@ function TodayBody({
 
           <Link
             href="/add"
+            prefetch={false}
             className="btn-brand-primary inline-flex min-h-11 items-center gap-1.5 rounded-2xl px-4 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Plus className="size-4" aria-hidden="true" />
@@ -408,6 +480,13 @@ function TodayBody({
           </Link>
         </div>
       </div>
+
+      {celebration && (
+        <LazyMilestoneCelebration
+          milestone={celebration}
+          onDismiss={() => setCelebration(null)}
+        />
+      )}
 
       {toast && (
         <div
@@ -446,28 +525,55 @@ function TodayBody({
       />
 
       <div className="grid grid-cols-3 gap-2.5">
-        <div className="card-gold-surface rounded-2xl bg-card p-3.5">
+        <div
+          data-changed={changedIn ? "true" : "false"}
+          className="card-gold-surface mm-change-glow rounded-2xl bg-card p-3.5"
+        >
           <p className="flex items-center gap-1 text-xs text-muted-foreground">
             <ArrowUpRight className="size-3.5 text-income" aria-hidden="true" />
             <span>{t("today.inLabel")}</span>
           </p>
           <p className="font-display mt-1 truncate text-base font-bold text-income sm:text-lg">
-            {formatCurrency(totalIn, { currency, numberFormat, locale })}
+            <RollingCurrency
+              value={totalIn}
+              currency={currency}
+              numberFormat={numberFormat}
+              locale={locale}
+              ready={!workspace.loading}
+            />
           </p>
         </div>
-        <div className="card-gold-surface rounded-2xl bg-card p-3.5">
+        <div
+          data-changed={changedOut ? "true" : "false"}
+          className="card-gold-surface mm-change-glow rounded-2xl bg-card p-3.5"
+        >
           <p className="flex items-center gap-1 text-xs text-muted-foreground">
             <ArrowDownRight className="size-3.5 text-expense" aria-hidden="true" />
             <span>{t("today.outLabel")}</span>
           </p>
           <p className="font-display mt-1 truncate text-base font-bold text-expense sm:text-lg">
-            {formatCurrency(totalOut, { currency, numberFormat, locale })}
+            <RollingCurrency
+              value={totalOut}
+              currency={currency}
+              numberFormat={numberFormat}
+              locale={locale}
+              ready={!workspace.loading}
+            />
           </p>
         </div>
-        <div className="balance-gold-card rounded-2xl p-3.5">
+        <div
+          data-changed={changedBalance ? "true" : "false"}
+          className="balance-gold-card mm-change-glow rounded-2xl p-3.5"
+        >
           <p className="text-xs text-muted-foreground">{t("today.balanceLabel")}</p>
           <p className="font-display mt-1 truncate text-base font-bold text-foreground sm:text-lg">
-            {formatCurrency(balance, { currency, numberFormat, locale })}
+            <RollingCurrency
+              value={balance}
+              currency={currency}
+              numberFormat={numberFormat}
+              locale={locale}
+              ready={!workspace.loading}
+            />
           </p>
         </div>
       </div>
@@ -503,7 +609,7 @@ function TodayBody({
         </div>
       ) : (
         <ul className="divide-y divide-border rounded-3xl border border-border bg-card">
-          {todayTransactions.map((tx) => (
+          {todayTransactions.map((tx, idx) => (
             <TransactionItemRow
               key={tx.id}
               transaction={tx}
@@ -511,11 +617,13 @@ function TodayBody({
               currency={currency}
               numberFormat={numberFormat}
               locale={locale}
+              staggerIndex={idx < 8 ? idx : undefined}
               currentUserId={userId}
               authorLabel={
                 tx.user_id !== userId ? (memberNameById.get(tx.user_id) ?? null) : null
               }
-              onEdit={setEditingTx}
+              onEdit={openEditWithTransition}
+              sharedTransitionActive={activeTransitionTxId === tx.id}
               onDuplicate={(row) => void handleDuplicateTx(row)}
               onDelete={(row) => void handleDeleteTx(row)}
             />
@@ -592,7 +700,8 @@ function TodayBody({
                 onClick={() => setSelectedPastDate(cell.date)}
                 className={cn(
                   "flex min-h-11 cursor-pointer flex-col items-center justify-center rounded-xl border font-mono text-xs transition-colors disabled:cursor-default disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  !cell.inCurrentMonth && "opacity-55",
+                  !cell.inCurrentMonth &&
+                    "border-dashed bg-muted/40 text-foreground/75",
                   selectedPastDate === cell.date && "ring-2 ring-ring",
                   cell.status === "logged"
                     ? "border-primary/40 bg-accent font-semibold text-accent-foreground"
@@ -615,6 +724,7 @@ function TodayBody({
             <div className="flex flex-wrap gap-2">
               <Link
                 href={`/add?date=${selectedPastDate}`}
+                prefetch={false}
                 className="btn-brand-primary inline-flex min-h-11 items-center gap-1.5 rounded-xl px-3.5 text-xs font-semibold"
               >
                 <Plus className="size-3.5" aria-hidden="true" />
@@ -643,35 +753,52 @@ function TodayBody({
           transaction={editingTx}
           categories={workspace.categories}
           hasHousehold={hasHousehold}
-          onClose={() => setEditingTx(null)}
+          originRect={editOriginRect}
+          triggerRef={editTriggerRef}
+          onClose={() => {
+            setActiveTransitionTxId(editingTx.id);
+            runWithViewTransition(
+              motionMode,
+              () => {
+                setEditingTx(null);
+              },
+              () => {
+                setActiveTransitionTxId(null);
+              }
+            );
+          }}
           onSave={handleSaveEdit}
         />
       )}
 
-      <FloatingAddButton onClick={() => setSheetOpen(true)} />
-      <LazyQuickAddSheet
-        open={sheetOpen}
-        onClose={() => setSheetOpen(false)}
-        userId={userId}
-        settings={workspace.settings}
-        categories={workspace.categories}
-        shortcuts={workspace.shortcuts}
-        transactions={workspace.transactions}
-        hasHousehold={hasHousehold}
-        onTransactionSaved={(tx) =>
-          workspace.setTransactions((prev) => [
-            tx,
-            ...prev.filter((row) => row.id !== tx.id),
-          ])
-        }
-        onTransactionRemoved={(id) =>
-          workspace.setTransactions((prev) => prev.filter((r) => r.id !== id))
-        }
-        onShortcutCreated={(sc) => workspace.setShortcuts((prev) => [...prev, sc])}
-        onShortcutDeleted={(id) =>
-          workspace.setShortcuts((prev) => prev.filter((s) => s.id !== id))
-        }
-      />
+      <FloatingAddButton open={sheetOpen} onClick={openQuickAddSheet} />
+      {sheetMounted && (
+        <LazyQuickAddSheet
+          open={sheetOpen}
+          onClose={() => setSheetOpen(false)}
+          originRect={sheetOriginRect}
+          triggerRef={sheetTriggerRef}
+          userId={userId}
+          settings={workspace.settings}
+          categories={workspace.categories}
+          shortcuts={workspace.shortcuts}
+          transactions={workspace.transactions}
+          hasHousehold={hasHousehold}
+          onTransactionSaved={(tx) =>
+            workspace.setTransactions((prev) => [
+              tx,
+              ...prev.filter((row) => row.id !== tx.id),
+            ])
+          }
+          onTransactionRemoved={(id) =>
+            workspace.setTransactions((prev) => prev.filter((r) => r.id !== id))
+          }
+          onShortcutCreated={(sc) => workspace.setShortcuts((prev) => [...prev, sc])}
+          onShortcutDeleted={(id) =>
+            workspace.setShortcuts((prev) => prev.filter((s) => s.id !== id))
+          }
+        />
+      )}
     </div>
   );
 }

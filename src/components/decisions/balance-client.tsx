@@ -26,6 +26,7 @@ import { useWorkspaceData } from "@/lib/offline/use-workspace-data";
 import { useI18n } from "@/components/providers/i18n-provider";
 import { AppShell } from "@/components/layout/app-shell";
 import { WidgetCard } from "@/components/dashboard/shared-card-chrome";
+import { LazyHonestProgressBar } from "@/components/motion/lazy-celebration";
 
 export interface BalanceClientProps {
   userId: string;
@@ -218,6 +219,44 @@ export function BalanceClient({
             {t("decisions.balanceSubtitle")}
           </p>
         </div>
+
+        {workspace.loading && activeTransactions.length === 0 && !activeSummaries && (
+          <LazyHonestProgressBar
+            title={t("motion.progressTitle")}
+            percent={55}
+            steps={[
+              {
+                id: "read",
+                label: t("motion.stepReadingData"),
+                status: "done",
+              },
+              {
+                id: "forecast",
+                label: t("motion.stepCalculatingForecast"),
+                status: "active",
+              },
+            ]}
+          />
+        )}
+
+        {workspace.loading && activeTransactions.length === 0 && !activeSummaries && (
+          <LazyHonestProgressBar
+            title={t("motion.progressTitle")}
+            percent={55}
+            steps={[
+              {
+                id: "read",
+                label: t("motion.stepReadingData"),
+                status: "done",
+              },
+              {
+                id: "forecast",
+                label: t("motion.stepCalculatingForecast"),
+                status: "active",
+              },
+            ]}
+          />
+        )}
 
         {/* Summary KPI Grid: Income, Expense, Net Balance, Goals, Loans */}
         <section

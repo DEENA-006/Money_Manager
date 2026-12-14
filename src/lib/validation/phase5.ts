@@ -5,16 +5,19 @@ import {
   positiveMoneySchema,
   uuidSchema,
 } from "@/lib/validation/phase1";
+import {
+  ALLOWED_RECEIPT_MIME_TYPES,
+  MAX_FILE_BYTES,
+  MAX_RECEIPT_FILES,
+  validateUploadFileLimits,
+} from "@/lib/validation/quick-money";
 
-export const MAX_RECEIPT_FILES = 3;
-export const MAX_FILE_BYTES = 5 * 1024 * 1024; // 5 MB
-
-export const ALLOWED_RECEIPT_MIME_TYPES = [
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-  "application/pdf",
-] as const;
+export {
+  ALLOWED_RECEIPT_MIME_TYPES,
+  MAX_FILE_BYTES,
+  MAX_RECEIPT_FILES,
+  validateUploadFileLimits,
+};
 
 export const ALLOWED_IMPORT_EXTENSIONS = [".csv", ".xlsx", ".txt"] as const;
 
@@ -57,21 +60,3 @@ export const merchantMappingUpsertSchema = z.object({
   category_id: uuidSchema,
   type: z.enum(["income", "expense"]).default("expense"),
 });
-
-export function validateUploadFileLimits(
-  fileName: string,
-  fileSize: number,
-  mimeType: string,
-  allowedMimeTypes: readonly string[]
-): { ok: true } | { ok: false; code: "too_large" | "invalid_type" | "empty" } {
-  if (!fileName || fileSize <= 0) {
-    return { ok: false, code: "empty" };
-  }
-  if (fileSize > MAX_FILE_BYTES) {
-    return { ok: false, code: "too_large" };
-  }
-  if (!allowedMimeTypes.includes(mimeType)) {
-    return { ok: false, code: "invalid_type" };
-  }
-  return { ok: true };
-}

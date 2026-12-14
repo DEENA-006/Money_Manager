@@ -1,5 +1,5 @@
 import type { AppLocale } from "@/config/app";
-import { LOCALE_LABELS } from "@/lib/i18n";
+import { LOCALE_LABELS } from "@/lib/i18n/config";
 import { resolveCategoryLabel } from "@/lib/categories/defaults";
 import {
   addMinor,
@@ -179,6 +179,45 @@ export interface MonthlyBalancePoint {
   valueNumber: number;
 }
 
+const aggShortMonthFmtCache = new Map<string, Intl.DateTimeFormat>();
+const aggDayLabelFmtCache = new Map<string, Intl.DateTimeFormat>();
+const aggMonthYearFmtCache = new Map<string, Intl.DateTimeFormat>();
+
+function getAggShortMonthFmt(bcp47: string): Intl.DateTimeFormat {
+  let fmt = aggShortMonthFmtCache.get(bcp47);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat(bcp47, { month: "short", timeZone: "UTC" });
+    aggShortMonthFmtCache.set(bcp47, fmt);
+  }
+  return fmt;
+}
+
+function getAggDayLabelFmt(bcp47: string): Intl.DateTimeFormat {
+  let fmt = aggDayLabelFmtCache.get(bcp47);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat(bcp47, {
+      month: "short",
+      day: "numeric",
+      timeZone: "UTC",
+    });
+    aggDayLabelFmtCache.set(bcp47, fmt);
+  }
+  return fmt;
+}
+
+function getAggMonthYearFmt(bcp47: string): Intl.DateTimeFormat {
+  let fmt = aggMonthYearFmtCache.get(bcp47);
+  if (!fmt) {
+    fmt = new Intl.DateTimeFormat(bcp47, {
+      month: "short",
+      year: "numeric",
+      timeZone: "UTC",
+    });
+    aggMonthYearFmtCache.set(bcp47, fmt);
+  }
+  return fmt;
+}
+
 export function buildSixMonthBalanceSeries({
   transactions,
   endMonthKey,
@@ -191,10 +230,7 @@ export function buildSixMonthBalanceSeries({
   locale?: AppLocale;
 }): MonthlyBalancePoint[] {
   const bcp47 = LOCALE_LABELS[locale]?.bcp47 ?? "en-US";
-  const monthFmt = new Intl.DateTimeFormat(bcp47, {
-    month: "short",
-    timeZone: "UTC",
-  });
+  const monthFmt = getAggShortMonthFmt(bcp47);
 
   const points: MonthlyBalancePoint[] = [];
   for (let offset = -5; offset <= 0; offset += 1) {
@@ -264,11 +300,7 @@ export function buildMonthlyCumulativeNetSeries({
   }
 
   const bcp47 = LOCALE_LABELS[locale]?.bcp47 ?? "en-US";
-  const dayFmt = new Intl.DateTimeFormat(bcp47, {
-    month: "short",
-    day: "numeric",
-    timeZone: "UTC",
-  });
+  const dayFmt = getAggDayLabelFmt(bcp47);
 
   const points: CumulativeNetPoint[] = [];
   let running = BigInt(0);
@@ -418,38 +450,7 @@ export function getGreetingBucketForTimezone(
   }
 }
 
-export function deriveDisplayNameAndInitials(
-  displayName?: string | null,
-  email?: string | null
-): { name: string | null; initials: string } {
-  const cleanName = displayName?.trim();
-  if (cleanName) {
-    const parts = cleanName.split(/\s+/).filter(Boolean);
-    const initials =
-      parts.length >= 2
-        ? `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase()
-        : cleanName.slice(0, 2).toUpperCase();
-    return { name: cleanName, initials };
-  }
-
-  const local = email?.split("@")[0]?.trim();
-  if (local) {
-    const words = local
-      .replace(/[._-]+/g, " ")
-      .trim()
-      .split(/\s+/)
-      .filter(Boolean)
-      .map((w) => w.charAt(0).toUpperCase() + w.slice(1));
-    const formatted = words.join(" ");
-    const initials =
-      words.length >= 2
-        ? `${words[0][0]}${words[words.length - 1][0]}`.toUpperCase()
-        : formatted.slice(0, 2).toUpperCase();
-    return { name: formatted || null, initials: initials || "U" };
-  }
-
-  return { name: null, initials: "U" };
-}
+export { deriveDisplayNameAndInitials } from "@/lib/format/user-display";
 
 export type PeriodMode = "day" | "week" | "month";
 export type WeekStartDay = "sunday" | "monday" | "saturday";
@@ -1228,37 +1229,51 @@ export function buildPeriodViewModel({
     });
   }
 
-  // Build Month-vs-Month comparison rows (using prior month of earliest as baseline if cached)
-  const sevenMonthsSeries = (() => {
-    const earliestPrev = shiftMonthKey(bounds.monthKey, -6);
-    if (canUseServerCache && summaryCache) {
-      const mRow = summaryCache.monthly.find((m) => m.month_key === earliestPrev);
-      return [
-        totalsFromRow(mRow, currency).netMinor,
-        ...sixMonthSeries.map((p) => p.netMinor),
-      ];
-    }
-    const baseTotals = computePeriodTotals({
-      transactions,
-      currency,
-      filter: { monthKey: earliestPrev },
-    });
-    return [baseTotals.netMinor, ...sixMonthSeries.map((p) => p.netMinor)];
-  })();
+  // Defer 6-month MoM table computation on Dashboard unless /analytics reads `monthComparisonRows`
+  let cachedMonthComparisonRows: Array<{
+    monthKey: string;
+    label: string;
+    incomeDecimal: string;
+    expenseDecimal: string;
+    netDecimal: string;
+    netMinor: bigint;
+    momChange: MonthOverMonthChange;
+  }> | null = null;
+  const getMonthComparisonRows = () => {
+    if (cachedMonthComparisonRows) return cachedMonthComparisonRows;
+    const sevenMonthsSeries = (() => {
+      const earliestPrev = shiftMonthKey(bounds.monthKey, -6);
+      if (canUseServerCache && summaryCache) {
+        const mRow = summaryCache.monthly.find((m) => m.month_key === earliestPrev);
+        return [
+          totalsFromRow(mRow, currency).netMinor,
+          ...sixMonthSeries.map((p) => p.netMinor),
+        ];
+      }
+      const baseTotals = computePeriodTotals({
+        transactions,
+        currency,
+        filter: { monthKey: earliestPrev },
+      });
+      return [baseTotals.netMinor, ...sixMonthSeries.map((p) => p.netMinor)];
+    })();
 
-  const monthComparisonRows = sixMonthSeries.map((pt, idx) => {
-    const [y, m] = pt.monthKey.split("-").map(Number);
-    const prevNet = sevenMonthsSeries[idx] ?? BigInt(0);
-    return {
-      monthKey: pt.monthKey,
-      label: monthYearFmt.format(new Date(Date.UTC(y, m - 1, 1))),
-      incomeDecimal: pt.incomeDecimal,
-      expenseDecimal: pt.expenseDecimal,
-      netDecimal: pt.netDecimal,
-      netMinor: pt.netMinor,
-      momChange: computeMonthOverMonthChange(pt.netMinor, prevNet),
-    };
-  });
+    const monthYearFmt = getAggMonthYearFmt(LOCALE_LABELS[locale]?.bcp47 ?? "en-US");
+    cachedMonthComparisonRows = sixMonthSeries.map((pt, idx) => {
+      const [y, m] = pt.monthKey.split("-").map(Number);
+      const prevNet = sevenMonthsSeries[idx] ?? BigInt(0);
+      return {
+        monthKey: pt.monthKey,
+        label: monthYearFmt.format(new Date(Date.UTC(y, m - 1, 1))),
+        incomeDecimal: pt.incomeDecimal,
+        expenseDecimal: pt.expenseDecimal,
+        netDecimal: pt.netDecimal,
+        netMinor: pt.netMinor,
+        momChange: computeMonthOverMonthChange(pt.netMinor, prevNet),
+      };
+    });
+    return cachedMonthComparisonRows;
+  };
 
   const comparison = computeMonthOverMonthChange(totals.netMinor, prevTotals.netMinor);
   const savingsRate = computeSavingsRate(totals.netMinor, totals.incomeMinor);
@@ -1273,7 +1288,9 @@ export function buildPeriodViewModel({
     needsWants,
     dailySeries,
     sixMonthSeries,
-    monthComparisonRows,
+    get monthComparisonRows() {
+      return getMonthComparisonRows();
+    },
     usesServerSummary,
   };
 }

@@ -2,7 +2,6 @@
 
 import * as React from "react";
 import {
-  AlertTriangle,
   ArrowDownRight,
   ArrowUpRight,
   Calendar,
@@ -23,7 +22,7 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { APP_CONFIG } from "@/config/app";
+import { APP_CONFIG, type AppLocale } from "@/config/app";
 import { getLocalDateKeyInTimezone } from "@/lib/datetime/timezone";
 import { addDaysIso } from "@/lib/recurring/schedule";
 import {
@@ -34,12 +33,15 @@ import {
 import { resolveCategoryLabel } from "@/lib/categories/defaults";
 import { CategoryIcon } from "@/lib/categories/icons";
 import { parseSmartBarInput } from "@/lib/parser/smart-bar";
-import { prepareReceiptFileForUpload } from "@/lib/receipts/client-compress";
 import {
   createSpeechRecognitionSession,
   isSpeechRecognitionSupported,
 } from "@/lib/voice/speech";
-import { MAX_RECEIPT_FILES } from "@/lib/validation/phase5";
+import {
+  isValidPositiveMoneyString,
+  MAX_RECEIPT_FILES,
+  validatePositiveMoneyString,
+} from "@/lib/validation/quick-money";
 import {
   buildFrequentSuggestions,
   rankCategoriesByUsage,
@@ -51,14 +53,14 @@ import type {
   LocalShortcut,
   LocalTransaction,
 } from "@/lib/offline/db";
-import { getLocalDb } from "@/lib/offline/db";
 import {
   saveTransactionOfflineFirst,
   updateOrDeleteTransactionOfflineFirst,
 } from "@/lib/offline/sync";
-import { positiveMoneySchema, shortcutCreateSchema } from "@/lib/validation/phase1";
 import { useI18n } from "@/components/providers/i18n-provider";
 import { useSync } from "@/components/providers/sync-provider";
+import { QuickAddModals } from "@/components/transactions/quick-add-modals";
+import { useMotion } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 
 const SESSION_TYPE_KEY = "mm_session_tx_type";
@@ -73,12 +75,169 @@ export interface QuickAddFormProps {
   transactions: LocalTransaction[];
   hasHousehold: boolean;
   initialDate?: string | null;
+  initialTodayDate?: string;
   onTransactionSaved: (tx: LocalTransaction) => void;
   onTransactionRemoved: (txId: string) => void;
   onShortcutCreated: (shortcut: LocalShortcut) => void;
   onShortcutDeleted: (shortcutId: string) => void;
   onClose?: () => void;
 }
+
+const EMPTY_VOICE_SUB = () => () => {};
+
+interface SmartBarVoiceFieldProps {
+  smartText: string;
+  locale: AppLocale;
+  onSmartTextChange: (nextText: string) => void;
+  onClearSmartText: () => void;
+  onVoiceTranscript: (spoken: string) => void;
+}
+
+const SmartBarVoiceField = React.memo(function SmartBarVoiceField({
+  smartText,
+  locale,
+  onSmartTextChange,
+  onClearSmartText,
+  onVoiceTranscript,
+}: SmartBarVoiceFieldProps) {
+  const { t } = useI18n();
+  const speechState = React.useSyncExternalStore<
+    "pending" | "supported" | "unsupported"
+  >(
+    EMPTY_VOICE_SUB,
+    () => (isSpeechRecognitionSupported() ? "supported" : "unsupported"),
+    () => "pending"
+  );
+  const [isListening, setIsListening] = React.useState(false);
+  const [voiceErrorMsg, setVoiceErrorMsg] = React.useState<string | null>(null);
+  const speechSessionRef = React.useRef<{
+    start: () => boolean;
+    stop: () => void;
+  } | null>(null);
+  const onVoiceTranscriptRef = React.useRef(onVoiceTranscript);
+
+  React.useEffect(() => {
+    onVoiceTranscriptRef.current = onVoiceTranscript;
+  });
+
+  React.useEffect(() => {
+    const sessionRef = speechSessionRef;
+    return () => {
+      sessionRef.current?.stop();
+    };
+  }, []);
+
+  const speechSupported = speechState === "supported";
+  const showVoiceUnsupportedHint = speechState === "unsupported";
+
+  const handleToggleVoice = () => {
+    if (!speechSupported) return;
+    setVoiceErrorMsg(null);
+    if (isListening) {
+      speechSessionRef.current?.stop();
+      setIsListening(false);
+      return;
+    }
+    const session = createSpeechRecognitionSession({
+      locale,
+      onTranscript: (spoken) => {
+        onVoiceTranscriptRef.current(spoken);
+      },
+      onError: (code) => {
+        setIsListening(false);
+        setVoiceErrorMsg(
+          code === "not-allowed"
+            ? t("add.voicePermissionDenied")
+            : t("add.voiceFailedError")
+        );
+      },
+      onEnd: () => {
+        setIsListening(false);
+      },
+    });
+    speechSessionRef.current = session;
+    const started = session.start();
+    if (started) {
+      setIsListening(true);
+    } else {
+      setVoiceErrorMsg(t("add.voiceFailedError"));
+    }
+  };
+
+  return (
+    <>
+      <div className="relative flex items-center">
+        <Sparkles
+          className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-primary"
+          aria-hidden="true"
+        />
+        <input
+          type="text"
+          value={smartText}
+          onChange={(e) => onSmartTextChange(e.target.value)}
+          aria-label={t("add.smartBarLabel")}
+          placeholder={t("add.smartBarPlaceholder")}
+          className={cn(
+            "h-11 w-full rounded-2xl border border-input bg-card pl-10 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            speechSupported ? "pr-22" : "pr-10"
+          )}
+        />
+        <div className="absolute right-0.5 top-1/2 flex -translate-y-1/2 items-center gap-0.5">
+          {smartText && (
+            <button
+              type="button"
+              aria-label={t("add.clear")}
+              onClick={onClearSmartText}
+              className="hit-extend flex size-10 cursor-pointer items-center justify-center rounded-xl text-muted-foreground hover:bg-muted"
+            >
+              <X className="size-4" aria-hidden="true" />
+            </button>
+          )}
+          {speechSupported && (
+            <button
+              type="button"
+              aria-label={
+                isListening ? t("add.voiceStopLabel") : t("add.voiceStartLabel")
+              }
+              aria-pressed={isListening}
+              onClick={handleToggleVoice}
+              className={cn(
+                "hit-extend flex size-10 cursor-pointer items-center justify-center rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                isListening
+                  ? "bg-expense-muted text-expense motion-safe:animate-pulse"
+                  : "text-primary hover:bg-muted"
+              )}
+            >
+              {isListening ? (
+                <MicOff className="size-4" aria-hidden="true" />
+              ) : (
+                <Mic className="size-4" aria-hidden="true" />
+              )}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {showVoiceUnsupportedHint && (
+        <p className="px-1 text-[11px] text-muted-foreground">
+          {t("add.voiceUnsupportedHint")}
+        </p>
+      )}
+
+      {isListening && (
+        <p className="px-1 text-xs font-medium text-primary">
+          {t("add.voiceListeningHint")}
+        </p>
+      )}
+
+      {voiceErrorMsg && (
+        <p role="alert" className="px-1 text-xs font-medium text-expense">
+          {voiceErrorMsg}
+        </p>
+      )}
+    </>
+  );
+});
 
 export function QuickAddForm({
   mode,
@@ -89,6 +248,7 @@ export function QuickAddForm({
   transactions,
   hasHousehold,
   initialDate,
+  initialTodayDate,
   onTransactionSaved,
   onTransactionRemoved,
   onShortcutCreated,
@@ -103,8 +263,8 @@ export function QuickAddForm({
   const numberFormat = settings?.number_format ?? "auto";
 
   const todayDate = React.useMemo(
-    () => getLocalDateKeyInTimezone(new Date(), timezone),
-    [timezone]
+    () => initialTodayDate ?? getLocalDateKeyInTimezone(new Date(), timezone),
+    [initialTodayDate, timezone]
   );
   const yesterdayDate = React.useMemo(() => addDaysIso(todayDate, -1), [todayDate]);
 
@@ -141,31 +301,63 @@ export function QuickAddForm({
   const [showShortcutModal, setShowShortcutModal] = React.useState(false);
   const [showDateInput, setShowDateInput] = React.useState(false);
 
-  // Voice & receipt attachment state (Phase 5)
-  const speechSupported = React.useSyncExternalStore(
-    React.useCallback(() => () => {}, []),
-    () => isSpeechRecognitionSupported(),
-    () => false
-  );
-  const [isListening, setIsListening] = React.useState(false);
-  const [voiceErrorMsg, setVoiceErrorMsg] = React.useState<string | null>(null);
+  // Receipt attachment state (Phase 5)
+  const [voiceResetSeq, setVoiceResetSeq] = React.useState(0);
   const [entrySource, setEntrySource] = React.useState<"manual" | "voice">("manual");
-  const speechSessionRef = React.useRef<{
-    start: () => boolean;
-    stop: () => void;
-  } | null>(null);
   const [pendingReceipts, setPendingReceipts] = React.useState<
     Array<{ id: string; file: File; previewUrl: string | null }>
   >([]);
   const [receiptError, setReceiptError] = React.useState<string | null>(null);
 
+  const saveTimersRef = React.useRef<{
+    reset: number | null;
+    dip: number | null;
+    shake: number | null;
+  }>({
+    reset: null,
+    dip: null,
+    shake: null,
+  });
+
   React.useEffect(() => {
+    const timers = saveTimersRef.current;
     return () => {
-      speechSessionRef.current?.stop();
+      if (timers.reset !== null) {
+        window.clearTimeout(timers.reset);
+      }
+      if (timers.dip !== null) {
+        window.clearTimeout(timers.dip);
+      }
+      if (timers.shake !== null) {
+        window.clearTimeout(timers.shake);
+      }
     };
   }, []);
 
+  const { isFull, isReduced, isOff } = useMotion();
+  const [invalidField, setInvalidField] = React.useState<"amount" | "category" | null>(
+    null
+  );
+  const triggerInvalidFeedback = React.useCallback(
+    (field: "amount" | "category") => {
+      if (isOff) return;
+      setInvalidField(null);
+      if (saveTimersRef.current.shake !== null) {
+        window.clearTimeout(saveTimersRef.current.shake);
+      }
+      window.requestAnimationFrame(() => {
+        setInvalidField(field);
+        saveTimersRef.current.shake = window.setTimeout(() => {
+          setInvalidField(null);
+        }, 340);
+      });
+    },
+    [isOff]
+  );
   const [saving, setSaving] = React.useState(false);
+  const [savePhase, setSavePhase] = React.useState<
+    "idle" | "pressed" | "loading" | "success"
+  >("idle");
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
   const [coinDropPulse, setCoinDropPulse] = React.useState(0);
   const [toast, setToast] = React.useState<{
@@ -194,10 +386,10 @@ export function QuickAddForm({
   const longPressTimerRef = React.useRef<number | null>(null);
 
   React.useEffect(() => {
-    const timer = window.setTimeout(() => {
+    const id = window.requestAnimationFrame(() => {
       amountInputRef.current?.focus({ preventScroll: true });
-    }, 60);
-    return () => window.clearTimeout(timer);
+    });
+    return () => window.cancelAnimationFrame(id);
   }, []);
 
   React.useEffect(() => {
@@ -278,41 +470,6 @@ export function QuickAddForm({
     }
   };
 
-  const handleToggleVoice = () => {
-    if (!speechSupported) return;
-    setVoiceErrorMsg(null);
-    if (isListening) {
-      speechSessionRef.current?.stop();
-      setIsListening(false);
-      return;
-    }
-    const session = createSpeechRecognitionSession({
-      locale,
-      onTranscript: (spoken) => {
-        setEntrySource("voice");
-        handleSmartBarChange(spoken, true);
-      },
-      onError: (code) => {
-        setIsListening(false);
-        setVoiceErrorMsg(
-          code === "not-allowed"
-            ? t("add.voicePermissionDenied")
-            : t("add.voiceFailedError")
-        );
-      },
-      onEnd: () => {
-        setIsListening(false);
-      },
-    });
-    speechSessionRef.current = session;
-    const started = session.start();
-    if (started) {
-      setIsListening(true);
-    } else {
-      setVoiceErrorMsg(t("add.voiceFailedError"));
-    }
-  };
-
   const handleReceiptFilesChosen = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const fileList = Array.from(e.target.files ?? []);
     e.target.value = "";
@@ -332,6 +489,8 @@ export function QuickAddForm({
     const toProcess = fileList.slice(0, availableSlots);
     const added: Array<{ id: string; file: File; previewUrl: string | null }> = [];
     for (const rawFile of toProcess) {
+      const { prepareReceiptFileForUpload } =
+        await import("@/lib/receipts/client-compress");
       const prepared = await prepareReceiptFileForUpload(rawFile);
       if (!prepared.ok) {
         setReceiptError(
@@ -410,7 +569,7 @@ export function QuickAddForm({
     amountInputRef.current?.focus({ preventScroll: true });
   };
 
-  const isAmountValid = positiveMoneySchema.safeParse(amountStr).success;
+  const isAmountValid = isValidPositiveMoneyString(amountStr);
   const activeCategory = React.useMemo(
     () => rankedCategories.find((c) => c.id === selectedCategoryId) ?? null,
     [rankedCategories, selectedCategoryId]
@@ -424,10 +583,8 @@ export function QuickAddForm({
       : null;
 
   const resetForNextEntry = () => {
-    speechSessionRef.current?.stop();
-    setIsListening(false);
+    setVoiceResetSeq((n) => n + 1);
     setEntrySource("manual");
-    setVoiceErrorMsg(null);
     setSmartText("");
     setAmountStr("");
     setItem("");
@@ -451,6 +608,17 @@ export function QuickAddForm({
 
   const triggerSuccessFeedback = (message: string, savedTx: LocalTransaction) => {
     setCoinDropPulse((c) => c + 1);
+    if (!isOff) {
+      setSavePhase("success");
+      if (saveTimersRef.current.reset !== null) {
+        window.clearTimeout(saveTimersRef.current.reset);
+      }
+      saveTimersRef.current.reset = window.setTimeout(() => {
+        setSavePhase("idle");
+      }, 650);
+    } else {
+      setSavePhase("idle");
+    }
     if (typeof navigator !== "undefined" && "vibrate" in navigator) {
       try {
         navigator.vibrate(15);
@@ -461,20 +629,31 @@ export function QuickAddForm({
     setToast({ message, undoTx: savedTx });
   };
 
+  const handleSavePress = () => {
+    if (!canSave || savePhase === "pressed" || savePhase === "loading") return;
+    if (isFull) {
+      setSavePhase("pressed");
+    }
+    void submitTransaction(false);
+  };
+
   const submitTransaction = async (confirmDuplicate: boolean) => {
-    const parsedAmount = positiveMoneySchema.safeParse(amountStr);
-    if (!parsedAmount.success) {
-      setErrorMsg(
-        t(parsedAmount.error.issues[0]?.message ?? "validation.invalidAmount")
-      );
+    const parsedAmount = validatePositiveMoneyString(amountStr);
+    if (!parsedAmount.ok) {
+      setSavePhase("idle");
+      triggerInvalidFeedback("amount");
+      setErrorMsg(t(parsedAmount.messageKey));
       return;
     }
     if (!activeCategory) {
+      setSavePhase("idle");
+      triggerInvalidFeedback("category");
       setErrorMsg(t("add.disabledNeedCategory"));
       return;
     }
 
     setSaving(true);
+    setSavePhase("loading");
     setErrorMsg(null);
     try {
       const result = await saveTransactionOfflineFirst({
@@ -482,7 +661,7 @@ export function QuickAddForm({
         household_id: settings?.active_household_id ?? null,
         category_id: activeCategory.id,
         type,
-        amount: parsedAmount.data,
+        amount: parsedAmount.value,
         currency,
         timezone,
         item: item.trim() || null,
@@ -495,6 +674,7 @@ export function QuickAddForm({
       });
 
       if (!result.ok) {
+        setSavePhase("idle");
         if ("duplicate" in result) {
           setDuplicatePrompt({
             date: result.duplicate.tx_date,
@@ -637,6 +817,7 @@ export function QuickAddForm({
       categories.find((c) => !c.is_hidden && c.type === shortcutType)?.id ??
       null;
 
+    const { shortcutCreateSchema } = await import("@/lib/validation/phase1");
     const parsed = shortcutCreateSchema.safeParse({
       name: shortcutName,
       amount: shortcutAmount,
@@ -660,6 +841,7 @@ export function QuickAddForm({
         return;
       }
       const body = (await res.json()) as { shortcut: LocalShortcut };
+      const { getLocalDb } = await import("@/lib/offline/db");
       const db = getLocalDb();
       await db.shortcuts.put(body.shortcut);
       onShortcutCreated(body.shortcut);
@@ -674,6 +856,7 @@ export function QuickAddForm({
   const handleDeleteShortcut = async (id: string) => {
     const res = await fetch(`/api/shortcuts/${id}`, { method: "DELETE" });
     if (res.ok) {
+      const { getLocalDb } = await import("@/lib/offline/db");
       const db = getLocalDb();
       await db.shortcuts.delete(id);
       onShortcutDeleted(id);
@@ -761,78 +944,20 @@ export function QuickAddForm({
 
       {/* b. SMART BAR */}
       <div className="space-y-1.5">
-        <div className="relative flex items-center">
-          <Sparkles
-            className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-primary"
-            aria-hidden="true"
-          />
-          <input
-            type="text"
-            value={smartText}
-            onChange={(e) => handleSmartBarChange(e.target.value)}
-            aria-label={t("add.smartBarLabel")}
-            placeholder={t("add.smartBarPlaceholder")}
-            className={cn(
-              "h-11 w-full rounded-2xl border border-input bg-card pl-10 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              speechSupported ? "pr-22" : "pr-10"
-            )}
-          />
-          <div className="absolute right-0.5 top-1/2 flex -translate-y-1/2 items-center gap-0.5">
-            {smartText && (
-              <button
-                type="button"
-                aria-label={t("add.clear")}
-                onClick={() => {
-                  setSmartText("");
-                  setEntrySource("manual");
-                }}
-                className="hit-extend flex size-10 cursor-pointer items-center justify-center rounded-xl text-muted-foreground hover:bg-muted"
-              >
-                <X className="size-4" aria-hidden="true" />
-              </button>
-            )}
-            {speechSupported && (
-              <button
-                type="button"
-                aria-label={
-                  isListening ? t("add.voiceStopLabel") : t("add.voiceStartLabel")
-                }
-                aria-pressed={isListening}
-                onClick={handleToggleVoice}
-                className={cn(
-                  "hit-extend flex size-10 cursor-pointer items-center justify-center rounded-xl transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  isListening
-                    ? "bg-expense-muted text-expense motion-safe:animate-pulse"
-                    : "text-primary hover:bg-muted"
-                )}
-              >
-                {isListening ? (
-                  <MicOff className="size-4" aria-hidden="true" />
-                ) : (
-                  <Mic className="size-4" aria-hidden="true" />
-                )}
-              </button>
-            )}
-          </div>
-        </div>
-
-        {!speechSupported && (
-          <p className="px-1 text-[11px] text-muted-foreground">
-            {t("add.voiceUnsupportedHint")}
-          </p>
-        )}
-
-        {isListening && (
-          <p className="px-1 text-xs font-medium text-primary">
-            {t("add.voiceListeningHint")}
-          </p>
-        )}
-
-        {voiceErrorMsg && (
-          <p role="alert" className="px-1 text-xs font-medium text-expense">
-            {voiceErrorMsg}
-          </p>
-        )}
+        <SmartBarVoiceField
+          key={voiceResetSeq}
+          smartText={smartText}
+          locale={locale}
+          onSmartTextChange={(next) => handleSmartBarChange(next)}
+          onClearSmartText={() => {
+            setSmartText("");
+            setEntrySource("manual");
+          }}
+          onVoiceTranscript={(spoken) => {
+            setEntrySource("voice");
+            handleSmartBarChange(spoken, true);
+          }}
+        />
 
         {smartText.trim() && (
           <div className="flex flex-wrap items-center gap-2 px-1 text-xs">
@@ -864,9 +989,16 @@ export function QuickAddForm({
 
       {/* c. BIG AMOUNT FIELD (Native Phone Decimal Keyboard, Live Currency Grouping) */}
       <div
+        data-invalid-shake={invalidField === "amount" ? "true" : "false"}
         className={cn(
           "card-gold-surface rounded-2xl bg-card px-4 py-2.5 transition-colors",
-          highlightAmountUnclear && "ring-2 ring-warning border-warning"
+          highlightAmountUnclear && "ring-2 ring-warning border-warning",
+          invalidField === "amount" &&
+            (isFull
+              ? "mm-shake border-expense ring-2 ring-expense/50"
+              : isReduced
+                ? "mm-error-cue border-expense ring-2 ring-expense/40"
+                : "border-expense")
         )}
       >
         <label htmlFor="quick-add-amount" className="sr-only">
@@ -884,6 +1016,12 @@ export function QuickAddForm({
             autoComplete="off"
             value={displayAmount}
             onChange={handleAmountChange}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                void submitTransaction(false);
+              }
+            }}
             placeholder="0"
             aria-label={t("add.amountLabel")}
             className="font-display min-w-0 flex-1 bg-transparent text-right text-3xl font-bold tracking-tight text-foreground placeholder:text-muted-foreground/60 focus:outline-none"
@@ -892,13 +1030,13 @@ export function QuickAddForm({
       </div>
 
       {/* d. QUICK AMOUNT CHIPS (+10, +50, +100, +500, Clear) */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+      <div className="mm-snap-track flex items-center gap-1.5 overflow-x-auto pb-0.5">
         {QUICK_CHIPS.map((val) => (
           <button
             key={val}
             type="button"
             onClick={() => handleQuickAddChip(val)}
-            className="min-h-12 shrink-0 cursor-pointer rounded-xl border border-border bg-card px-3 font-mono text-xs font-semibold text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="mm-squash-press min-h-12 shrink-0 snap-start cursor-pointer rounded-xl border border-border bg-card px-3 font-mono text-xs font-semibold text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             +{val}
           </button>
@@ -926,7 +1064,7 @@ export function QuickAddForm({
           aria-pressed={type === "expense"}
           onClick={() => handleTypeSelect("expense")}
           className={cn(
-            "flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-xl text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            "mm-squash-press flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-xl text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
             type === "expense"
               ? "bg-expense-muted text-expense ring-1 ring-expense/40"
               : "text-muted-foreground hover:text-foreground"
@@ -941,7 +1079,7 @@ export function QuickAddForm({
           aria-pressed={type === "income"}
           onClick={() => handleTypeSelect("income")}
           className={cn(
-            "flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-xl text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            "mm-squash-press flex min-h-12 cursor-pointer items-center justify-center gap-2 rounded-xl text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
             type === "income"
               ? "bg-income-muted text-income ring-1 ring-income/40"
               : "text-muted-foreground hover:text-foreground"
@@ -954,9 +1092,16 @@ export function QuickAddForm({
 
       {/* f. CATEGORY TILES (3 columns at 360px, icon above, name below, min 44px, top used + More) */}
       <div
+        data-invalid-shake={invalidField === "category" ? "true" : "false"}
         className={cn(
-          "space-y-1.5 rounded-2xl p-1",
-          highlightCategoryUnclear && "ring-2 ring-warning"
+          "space-y-1.5 rounded-2xl p-1 transition-colors",
+          highlightCategoryUnclear && "ring-2 ring-warning",
+          invalidField === "category" &&
+            (isFull
+              ? "mm-shake ring-2 ring-expense"
+              : isReduced
+                ? "mm-error-cue ring-2 ring-expense"
+                : "ring-1 ring-expense")
         )}
       >
         <p className="sr-only">{t("add.categoryLabel")}</p>
@@ -966,7 +1111,7 @@ export function QuickAddForm({
           </p>
         ) : (
           <div className="grid grid-cols-3 gap-2">
-            {visibleTiles.map((cat) => {
+            {visibleTiles.map((cat, idx) => {
               const selected = activeCategory?.id === cat.id;
               return (
                 <button
@@ -977,8 +1122,14 @@ export function QuickAddForm({
                     setSelectedCategoryId(cat.id);
                     setErrorMsg(null);
                   }}
+                  style={
+                    idx < 8
+                      ? ({ "--stagger-index": idx } as React.CSSProperties)
+                      : undefined
+                  }
                   className={cn(
-                    "relative flex min-h-14 cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl border px-2 py-1.5 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    "mm-squash-press relative flex min-h-14 cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl border px-2 py-1.5 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    idx < 8 && "mm-stagger",
                     selected
                       ? "border-primary bg-accent text-accent-foreground ring-2 ring-primary"
                       : "border-border bg-card text-foreground hover:bg-muted"
@@ -1022,7 +1173,7 @@ export function QuickAddForm({
       {/* j. STICKY SAVE BAR (visible above mobile nav without scrolling at 360px) */}
       <div
         className={cn(
-          "z-20 space-y-1 rounded-2xl bg-background/95 pt-1 backdrop-blur-sm",
+          "z-20 space-y-1 rounded-2xl bg-background pt-1",
           mode === "page" ? "sticky bottom-[70px] md:bottom-2" : "sticky bottom-0 pb-1"
         )}
       >
@@ -1037,19 +1188,37 @@ export function QuickAddForm({
 
         <button
           type="button"
-          disabled={!canSave}
-          onClick={() => void submitTransaction(false)}
-          className="btn-gold-gradient flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-2xl px-4 text-sm font-bold shadow-md disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          disabled={!canSave || savePhase === "pressed" || savePhase === "loading"}
+          data-testid="quick-add-save-btn"
+          data-save-state={saving ? "loading" : savePhase}
+          data-anticipating={savePhase === "pressed" ? "true" : "false"}
+          onClick={handleSavePress}
+          className={cn(
+            "btn-gold-gradient mm-squash-press flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-2xl px-4 text-sm font-bold shadow-md disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+            savePhase === "success" && "ring-2 ring-income/70 disabled:opacity-90"
+          )}
         >
-          {saving ? (
+          {saving || savePhase === "loading" ? (
             <LoaderCircle
               className="size-5 motion-safe:animate-spin"
+              aria-hidden="true"
+            />
+          ) : savePhase === "success" ? (
+            <Check
+              key="save-check-morph"
+              className={cn("size-5", !isOff && "mm-icon-morph")}
               aria-hidden="true"
             />
           ) : (
             <Check className="size-5" aria-hidden="true" />
           )}
-          <span>{saving ? t("common.saving") : saveLabel}</span>
+          <span>
+            {saving || savePhase === "loading"
+              ? t("common.saving")
+              : savePhase === "success"
+                ? t("add.savedConfirmLabel")
+                : saveLabel}
+          </span>
         </button>
 
         {disabledReason && !saving && (
@@ -1069,11 +1238,14 @@ export function QuickAddForm({
             {t("add.frequentEmptyHint")}
           </p>
         ) : (
-          <div className="flex gap-2 overflow-x-auto pb-1">
+          <div
+            data-testid="frequent-snap-track"
+            className="mm-snap-track flex gap-2 overflow-x-auto pb-1 pr-4"
+          >
             {frequentSuggestions.map((entry) => (
               <div
                 key={entry.key}
-                className="inline-flex shrink-0 items-center overflow-hidden rounded-2xl border border-border bg-card"
+                className="inline-flex shrink-0 snap-start items-center overflow-hidden rounded-2xl border border-border bg-card"
               >
                 <button
                   type="button"
@@ -1385,220 +1557,34 @@ export function QuickAddForm({
         )}
       </div>
 
-      {/* All Categories Bottom Sheet ("More" tile) */}
-      {showMoreCategories && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="more-cats-title"
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-3 sm:items-center"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setShowMoreCategories(false);
-          }}
-        >
-          <div className="card-gold-surface mm-overlay-enter max-h-[80dvh] w-full max-w-md space-y-3 overflow-y-auto rounded-3xl bg-card p-5">
-            <div className="flex items-center justify-between gap-2">
-              <h2 id="more-cats-title" className="font-display text-base font-bold">
-                {t("add.allCategoriesTitle")}
-              </h2>
-              <button
-                type="button"
-                aria-label={t("common.cancel")}
-                onClick={() => setShowMoreCategories(false)}
-                className="hit-extend flex size-11 cursor-pointer items-center justify-center rounded-xl border border-border hover:bg-muted"
-              >
-                <X className="size-4" aria-hidden="true" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-3 gap-2">
-              {rankedCategories.map((cat) => {
-                const selected = activeCategory?.id === cat.id;
-                return (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() => {
-                      setSelectedCategoryId(cat.id);
-                      setShowMoreCategories(false);
-                    }}
-                    className={cn(
-                      "relative flex min-h-14 cursor-pointer flex-col items-center justify-center gap-1 rounded-2xl border px-2 py-2 text-center",
-                      selected
-                        ? "border-primary bg-accent text-accent-foreground ring-2 ring-primary"
-                        : "border-border bg-background text-foreground hover:bg-muted"
-                    )}
-                  >
-                    <CategoryIcon name={cat.icon} className="size-4 text-primary" />
-                    <span className="max-w-full truncate text-[11px] font-medium">
-                      {resolveCategoryLabel(cat, locale)}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Duplicate Confirmation Bottom Sheet */}
-      {duplicatePrompt && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="dup-sheet-title"
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-3 sm:items-center"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setDuplicatePrompt(null);
-          }}
-        >
-          <div className="card-gold-surface mm-overlay-enter w-full max-w-md space-y-4 rounded-3xl bg-card p-5 shadow-2xl">
-            <div className="flex items-start gap-3">
-              <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-warning-muted text-warning">
-                <AlertTriangle className="size-5" aria-hidden="true" />
-              </span>
-              <div className="space-y-1">
-                <h2 id="dup-sheet-title" className="text-base font-semibold">
-                  {t("add.duplicateTitle")}
-                </h2>
-                <p className="text-xs leading-relaxed text-muted-foreground">
-                  {t("add.duplicateBody", {
-                    date: duplicatePrompt.date,
-                    amount: formatCurrency(duplicatePrompt.amount, {
-                      currency,
-                      numberFormat,
-                      locale,
-                    }),
-                  })}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex gap-2">
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => void submitTransaction(true)}
-                className="btn-brand-primary min-h-11 flex-1 cursor-pointer rounded-xl text-xs font-bold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                {t("add.addAnyway")}
-              </button>
-              <button
-                type="button"
-                onClick={() => setDuplicatePrompt(null)}
-                className="min-h-11 cursor-pointer rounded-xl border border-border bg-background px-4 text-xs font-medium hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                {t("common.cancel")}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* New Shortcut Bottom Sheet */}
-      {showShortcutModal && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="new-shortcut-title"
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-3 sm:items-center"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setShowShortcutModal(false);
-          }}
-        >
-          <form
-            onSubmit={handleCreateShortcut}
-            className="card-gold-surface mm-overlay-enter w-full max-w-md space-y-3 rounded-3xl bg-card p-5 shadow-2xl"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <h2 id="new-shortcut-title" className="font-display text-base font-bold">
-                {t("add.addShortcut")}
-              </h2>
-              <button
-                type="button"
-                aria-label={t("common.cancel")}
-                onClick={() => setShowShortcutModal(false)}
-                className="hit-extend flex size-11 cursor-pointer items-center justify-center rounded-xl border border-border hover:bg-muted"
-              >
-                <X className="size-4" aria-hidden="true" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              {(["expense", "income"] as const).map((opt) => (
-                <button
-                  key={opt}
-                  type="button"
-                  onClick={() => setShortcutType(opt)}
-                  className={cn(
-                    "min-h-11 cursor-pointer rounded-xl text-xs font-semibold",
-                    shortcutType === opt
-                      ? opt === "income"
-                        ? "bg-income-muted text-income"
-                        : "bg-expense-muted text-expense"
-                      : "border border-border bg-background text-muted-foreground"
-                  )}
-                >
-                  {t(`add.${opt}`)}
-                </button>
-              ))}
-            </div>
-
-            <input
-              type="text"
-              value={shortcutName}
-              onChange={(e) => setShortcutName(e.target.value)}
-              placeholder={t("add.shortcutName")}
-              aria-label={t("add.shortcutName")}
-              className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            />
-            <input
-              type="text"
-              inputMode="decimal"
-              value={shortcutAmount}
-              onChange={(e) => setShortcutAmount(e.target.value)}
-              placeholder={t("add.amountLabel")}
-              aria-label={t("add.amountLabel")}
-              className="h-11 w-full rounded-xl border border-input bg-background px-3 font-mono text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            />
-            <select
-              value={shortcutCategoryId ?? ""}
-              onChange={(e) => setShortcutCategoryId(e.target.value || null)}
-              aria-label={t("add.categoryLabel")}
-              className="h-11 w-full rounded-xl border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              {categories
-                .filter((c) => !c.is_hidden && c.type === shortcutType)
-                .map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {resolveCategoryLabel(c, locale)}
-                  </option>
-                ))}
-            </select>
-
-            {shortcutError && (
-              <p role="alert" className="text-xs font-medium text-expense">
-                {shortcutError}
-              </p>
-            )}
-
-            <div className="flex gap-2">
-              <button
-                type="submit"
-                className="btn-brand-primary min-h-11 flex-1 cursor-pointer rounded-xl text-xs font-bold"
-              >
-                {t("common.save")}
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowShortcutModal(false)}
-                className="min-h-11 cursor-pointer rounded-xl border border-border px-4 text-xs font-medium"
-              >
-                {t("common.cancel")}
-              </button>
-            </div>
-          </form>
-        </div>
+      {(showMoreCategories || Boolean(duplicatePrompt) || showShortcutModal) && (
+        <QuickAddModals
+          showMoreCategories={showMoreCategories}
+          rankedCategories={rankedCategories}
+          activeCategory={activeCategory}
+          onSelectCategory={setSelectedCategoryId}
+          onCloseMoreCategories={() => setShowMoreCategories(false)}
+          duplicatePrompt={duplicatePrompt}
+          saving={saving}
+          onConfirmDuplicate={() => void submitTransaction(true)}
+          onCloseDuplicate={() => setDuplicatePrompt(null)}
+          showShortcutModal={showShortcutModal}
+          onCloseShortcutModal={() => setShowShortcutModal(false)}
+          onCreateShortcut={handleCreateShortcut}
+          shortcutType={shortcutType}
+          onChangeShortcutType={setShortcutType}
+          shortcutName={shortcutName}
+          onChangeShortcutName={setShortcutName}
+          shortcutAmount={shortcutAmount}
+          onChangeShortcutAmount={setShortcutAmount}
+          shortcutCategoryId={shortcutCategoryId}
+          onChangeShortcutCategoryId={setShortcutCategoryId}
+          categories={categories}
+          shortcutError={shortcutError}
+          currency={currency}
+          numberFormat={numberFormat}
+          locale={locale}
+        />
       )}
     </div>
   );

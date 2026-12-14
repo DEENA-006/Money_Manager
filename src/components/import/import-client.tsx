@@ -43,6 +43,12 @@ import { MAX_FILE_BYTES } from "@/lib/validation/phase5";
 import { AppShell } from "@/components/layout/app-shell";
 import { useI18n } from "@/components/providers/i18n-provider";
 import { useSync } from "@/components/providers/sync-provider";
+import {
+  LazyHonestProgressBar,
+  LazyMilestoneCelebration,
+} from "@/components/motion/lazy-celebration";
+import type { ProgressStepItem } from "@/components/motion/honest-progress";
+import { claimNextUncelebratedMilestone, type MilestoneEvent } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 
 interface ImportBatchSummary {
@@ -157,6 +163,13 @@ export function ImportClient({
     null
   );
   const [undoToast, setUndoToast] = React.useState<string | null>(null);
+  const [progressState, setProgressState] = React.useState<{
+    title: string;
+    steps: ProgressStepItem[];
+    percent: number;
+  } | null>(null);
+  const [activeCelebration, setActiveCelebration] =
+    React.useState<MilestoneEvent | null>(null);
 
   const loadImportMeta = React.useCallback(async () => {
     try {
@@ -277,6 +290,14 @@ export function ImportClient({
     }
 
     setBusy(true);
+    setProgressState({
+      title: t("motion.progressTitle"),
+      percent: 30,
+      steps: [
+        { id: "save", label: t("motion.stepSavingEntries"), status: "active" },
+        { id: "totals", label: t("motion.stepCalculatingTotals"), status: "pending" },
+      ],
+    });
     try {
       const res = await fetch("/api/import/commit", {
         method: "POST",
@@ -309,6 +330,14 @@ export function ImportClient({
         skipped: number;
         needsReview: number;
       };
+      setProgressState({
+        title: t("motion.progressTitle"),
+        percent: 80,
+        steps: [
+          { id: "save", label: t("motion.stepSavingEntries"), status: "done" },
+          { id: "totals", label: t("motion.stepCalculatingTotals"), status: "active" },
+        ],
+      });
       setCommitBanner({
         batchId: data.batch?.id ?? null,
         added: data.added,
@@ -318,7 +347,18 @@ export function ImportClient({
       setUpiRows([]);
       setUpiText("");
       await Promise.all([loadImportMeta(), workspace.reload(), refreshSyncState()]);
+      if (data.added > 0) {
+        const next = claimNextUncelebratedMilestone(userId, [
+          {
+            kind: "import_success",
+            batchId: data.batch?.id ?? `upi-${todayDate}-${data.added}`,
+            count: data.added,
+          },
+        ]);
+        if (next) setActiveCelebration(next);
+      }
     } finally {
+      setProgressState(null);
       setBusy(false);
     }
   };
@@ -343,8 +383,26 @@ export function ImportClient({
     }
 
     setBusy(true);
+    setProgressState({
+      title: t("motion.progressTitle"),
+      percent: 25,
+      steps: [
+        { id: "read", label: t("motion.stepReadingFile"), status: "active" },
+        { id: "match", label: t("motion.stepMatchingCategories"), status: "pending" },
+        { id: "dup", label: t("motion.stepCheckingDuplicates"), status: "pending" },
+      ],
+    });
     try {
       const buf = await file.arrayBuffer();
+      setProgressState({
+        title: t("motion.progressTitle"),
+        percent: 60,
+        steps: [
+          { id: "read", label: t("motion.stepReadingFile"), status: "done" },
+          { id: "match", label: t("motion.stepMatchingCategories"), status: "active" },
+          { id: "dup", label: t("motion.stepCheckingDuplicates"), status: "pending" },
+        ],
+      });
       const parsed = await parseExcelOrCsvArrayBuffer({
         fileName: file.name,
         byteLength: file.size,
@@ -354,6 +412,15 @@ export function ImportClient({
         setErrorMsg(t("import.emptySheetError"));
         return;
       }
+      setProgressState({
+        title: t("motion.progressTitle"),
+        percent: 90,
+        steps: [
+          { id: "read", label: t("motion.stepReadingFile"), status: "done" },
+          { id: "match", label: t("motion.stepMatchingCategories"), status: "done" },
+          { id: "dup", label: t("motion.stepCheckingDuplicates"), status: "active" },
+        ],
+      });
       setSheetFileName(file.name);
       setRawTable(parsed);
       setColMapping(detectDefaultColumnMapping(parsed.headers));
@@ -362,6 +429,7 @@ export function ImportClient({
     } catch {
       setErrorMsg(t("import.sheetParseError"));
     } finally {
+      setProgressState(null);
       setBusy(false);
     }
   };
@@ -471,6 +539,14 @@ export function ImportClient({
     }
 
     setBusy(true);
+    setProgressState({
+      title: t("motion.progressTitle"),
+      percent: 30,
+      steps: [
+        { id: "save", label: t("motion.stepSavingEntries"), status: "active" },
+        { id: "totals", label: t("motion.stepCalculatingTotals"), status: "pending" },
+      ],
+    });
     try {
       const res = await fetch("/api/import/commit", {
         method: "POST",
@@ -503,6 +579,14 @@ export function ImportClient({
         skipped: number;
         needsReview: number;
       };
+      setProgressState({
+        title: t("motion.progressTitle"),
+        percent: 80,
+        steps: [
+          { id: "save", label: t("motion.stepSavingEntries"), status: "done" },
+          { id: "totals", label: t("motion.stepCalculatingTotals"), status: "active" },
+        ],
+      });
       setCommitBanner({
         batchId: data.batch?.id ?? null,
         added: data.added,
@@ -513,7 +597,18 @@ export function ImportClient({
       setSheetFileName(null);
       setRowOverrides(new Map());
       await Promise.all([loadImportMeta(), workspace.reload(), refreshSyncState()]);
+      if (data.added > 0) {
+        const next = claimNextUncelebratedMilestone(userId, [
+          {
+            kind: "import_success",
+            batchId: data.batch?.id ?? `sheet-${todayDate}-${data.added}`,
+            count: data.added,
+          },
+        ]);
+        if (next) setActiveCelebration(next);
+      }
     } finally {
+      setProgressState(null);
       setBusy(false);
     }
   };
@@ -596,6 +691,21 @@ export function ImportClient({
           >
             {undoToast}
           </p>
+        )}
+
+        {progressState && (
+          <LazyHonestProgressBar
+            title={progressState.title}
+            steps={progressState.steps}
+            percent={progressState.percent}
+          />
+        )}
+
+        {activeCelebration && (
+          <LazyMilestoneCelebration
+            milestone={activeCelebration}
+            onDismiss={() => setActiveCelebration(null)}
+          />
         )}
 
         {commitBanner && (

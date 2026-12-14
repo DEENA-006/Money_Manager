@@ -14,15 +14,15 @@ import {
   Info,
 } from "lucide-react";
 import { APP_CONFIG } from "@/config/app";
-import { LOCALE_LABELS } from "@/lib/i18n";
+import { LOCALE_LABELS } from "@/lib/i18n/config";
 import { formatCurrency } from "@/lib/format/currency";
 import { detectDeviceTimezone, formatDateInTimezone } from "@/lib/datetime/timezone";
-import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { AppShell } from "@/components/layout/app-shell";
 import { useI18n } from "@/components/providers/i18n-provider";
 import { FloatingAddButton } from "@/components/transactions/floating-add-button";
 import { LazyQuickAddSheet } from "@/components/transactions/lazy-overlays";
 import { useWorkspaceData } from "@/lib/offline/use-workspace-data";
+import { getElementRectSnapshot, type OriginRectSnapshot } from "@/lib/motion";
 
 interface WorkspaceHomeProps {
   isSupabaseConfigured: boolean;
@@ -52,6 +52,14 @@ export function WorkspaceHome({
   const router = useRouter();
   const workspace = useWorkspaceData(userId, null);
   const [sheetOpen, setSheetOpen] = React.useState(false);
+  const [sheetOriginRect, setSheetOriginRect] =
+    React.useState<OriginRectSnapshot | null>(null);
+  const sheetTriggerRef = React.useRef<HTMLElement | null>(null);
+  const openQuickAddSheet = React.useCallback((triggerEl?: HTMLElement | null) => {
+    sheetTriggerRef.current = triggerEl ?? null;
+    setSheetOriginRect(getElementRectSnapshot(triggerEl ?? null));
+    setSheetOpen(true);
+  }, []);
 
   const isClient = React.useSyncExternalStore(
     emptySubscribe,
@@ -68,6 +76,7 @@ export function WorkspaceHome({
   const nowDate = React.useMemo(() => (isClient ? new Date() : null), [isClient]);
 
   const handleSignOut = async () => {
+    const { createSupabaseBrowserClient } = await import("@/lib/supabase/client");
     const supabase = createSupabaseBrowserClient();
     if (!supabase) return;
     await supabase.auth.signOut();
@@ -235,10 +244,12 @@ export function WorkspaceHome({
 
       {userId && (
         <>
-          <FloatingAddButton onClick={() => setSheetOpen(true)} />
+          <FloatingAddButton open={sheetOpen} onClick={openQuickAddSheet} />
           <LazyQuickAddSheet
             open={sheetOpen}
             onClose={() => setSheetOpen(false)}
+            originRect={sheetOriginRect}
+            triggerRef={sheetTriggerRef}
             userId={userId}
             settings={workspace.settings}
             categories={workspace.categories}

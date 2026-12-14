@@ -3,7 +3,7 @@
 import * as React from "react";
 import { Calendar, ChevronLeft, ChevronRight, RotateCcw } from "lucide-react";
 import type { AppLocale } from "@/config/app";
-import { LOCALE_LABELS } from "@/lib/i18n";
+import { LOCALE_LABELS } from "@/lib/i18n/config";
 import {
   getPeriodBounds,
   shiftPeriodAnchor,
@@ -11,6 +11,7 @@ import {
   type WeekStartDay,
 } from "@/lib/dashboard/aggregations";
 import { useI18n } from "@/components/providers/i18n-provider";
+import { useMotion } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 
 interface PeriodControlsProps {
@@ -73,6 +74,7 @@ export function PeriodControls({
   onAnchorChange,
 }: PeriodControlsProps) {
   const { t } = useI18n();
+  const { isOff, isReduced } = useMotion();
   const bounds = getPeriodBounds(mode, anchorDate, weekStartDay);
   const todayBounds = getPeriodBounds(mode, todayDate, weekStartDay);
   const isCurrentPeriod = bounds.startDate === todayBounds.startDate;
@@ -104,12 +106,22 @@ export function PeriodControls({
       aria-label={t("analytics.periodControlsLabel")}
       className="card-soft-surface flex w-full min-w-0 flex-col gap-3 rounded-[18px] bg-card p-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:px-4"
     >
-      {/* Day | Week | Month segmented buttons */}
+      {/* Day | Week | Month segmented buttons with GPU sliding indicator */}
       <div
         role="group"
         aria-label={t("analytics.periodModeGroup")}
-        className="grid w-full min-w-0 grid-cols-3 gap-1 rounded-xl border border-border bg-background p-1 sm:inline-grid sm:w-auto sm:min-w-[240px]"
+        className="relative grid w-full min-w-0 grid-cols-3 rounded-xl border border-border bg-background p-1 sm:inline-grid sm:w-auto sm:min-w-[240px]"
       >
+        <span
+          aria-hidden="true"
+          data-testid="period-sliding-indicator"
+          style={{
+            width: "calc((100% - 8px) / 3)",
+            transform: `translateX(${(["day", "week", "month"] as const).indexOf(mode) * 100}%)`,
+            transitionDuration: isOff || isReduced ? "0ms" : undefined,
+          }}
+          className="pointer-events-none absolute bottom-1 left-1 top-1 z-0 rounded-lg bg-primary shadow-xs transition-transform duration-200 ease-out"
+        />
         {(["day", "week", "month"] as const).map((item) => {
           const active = mode === item;
           return (
@@ -120,10 +132,10 @@ export function PeriodControls({
               onClick={() => onModeChange(item)}
               data-testid={`period-tab-${item}`}
               className={cn(
-                "min-h-11 min-w-0 cursor-pointer truncate rounded-lg px-2.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:px-3.5",
+                "mm-squash-press relative z-10 min-h-11 min-w-0 cursor-pointer truncate rounded-lg px-2.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:px-3.5",
                 active
-                  ? "bg-primary text-primary-foreground shadow-xs"
-                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                  ? "text-primary-foreground"
+                  : "text-muted-foreground hover:text-foreground"
               )}
             >
               {t(`analytics.modes.${item}`)}
@@ -142,7 +154,7 @@ export function PeriodControls({
             }
             aria-label={t("analytics.prevPeriod")}
             data-testid="period-prev"
-            className="hit-extend flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-border bg-background text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="hit-extend mm-squash-press flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-border bg-background text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <ChevronLeft className="size-4" aria-hidden="true" />
           </button>
@@ -190,7 +202,7 @@ export function PeriodControls({
             }
             aria-label={t("analytics.nextPeriod")}
             data-testid="period-next"
-            className="hit-extend flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-border bg-background text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="hit-extend mm-squash-press flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-border bg-background text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <ChevronRight className="size-4" aria-hidden="true" />
           </button>

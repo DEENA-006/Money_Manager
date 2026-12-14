@@ -8,6 +8,7 @@ import { fetchPhase4WorkspaceBundle } from "@/lib/decisions/server-data";
 import type { Phase4WorkspaceBundle } from "@/lib/decisions/types";
 import type {
   LocalCategory,
+  LocalDailyLog,
   LocalShortcut,
   LocalSummaryCache,
   LocalTransaction,
@@ -32,11 +33,12 @@ export default async function HomePage() {
     let initialCategories: LocalCategory[] = [];
     let initialShortcuts: LocalShortcut[] = [];
     let initialTransactions: LocalTransaction[] = [];
+    let initialDailyLogs: LocalDailyLog[] = [];
     let initialSummaries: LocalSummaryCache | null = null;
     let initialDecisions: Phase4WorkspaceBundle | undefined;
 
     if (supabase) {
-      const [catsRes, scRes, txRes, summaries, decisions] = await Promise.all([
+      const [catsRes, scRes, txRes, dlRes, summaries, decisions] = await Promise.all([
         supabase
           .from("categories")
           .select("*")
@@ -57,6 +59,12 @@ export default async function HomePage() {
           .order("tx_date", { ascending: false })
           .order("tx_at", { ascending: false })
           .limit(200),
+        supabase
+          .from("daily_logs")
+          .select("*")
+          .eq("user_id", ctx.userId)
+          .order("log_date", { ascending: false })
+          .limit(120),
         fetchBootstrapServerSummaries(supabase, ctx.userId, todayDate),
         fetchPhase4WorkspaceBundle(supabase, ctx.userId),
       ]);
@@ -64,6 +72,7 @@ export default async function HomePage() {
       initialCategories = (catsRes.data ?? []) as LocalCategory[];
       initialShortcuts = (scRes.data ?? []) as LocalShortcut[];
       initialTransactions = (txRes.data ?? []) as LocalTransaction[];
+      initialDailyLogs = (dlRes.data ?? []) as LocalDailyLog[];
       initialSummaries = summaries;
       initialDecisions = decisions;
     }
@@ -76,10 +85,12 @@ export default async function HomePage() {
         hasHousehold={ctx.hasHousehold}
         initialSettings={ctx.settings}
         initialTransactions={initialTransactions}
+        initialDailyLogs={initialDailyLogs}
         initialCategories={initialCategories}
         initialShortcuts={initialShortcuts}
         initialSummaries={initialSummaries}
         initialDecisions={initialDecisions}
+        deferInitialSync={!ctx.hasHousehold}
       />
     );
   }

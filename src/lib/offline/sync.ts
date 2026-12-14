@@ -10,6 +10,21 @@ import { invalidateReportCache } from "@/lib/reports/reports";
 
 export type SyncStatus = "synced" | "pending" | "error";
 
+export const OUTBOX_PENDING_HINT_KEY = "mm_outbox_pending";
+
+function setOutboxPendingHint(hasPending: boolean): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (hasPending) {
+      window.localStorage.setItem(OUTBOX_PENDING_HINT_KEY, "1");
+    } else {
+      window.localStorage.removeItem(OUTBOX_PENDING_HINT_KEY);
+    }
+  } catch {
+    // Storage quota or private mode
+  }
+}
+
 export function normalizeDuplicateItem(item?: string | null): string {
   return (item ?? "").trim().toLowerCase();
 }
@@ -217,6 +232,7 @@ export async function saveTransactionOfflineFirst(
   });
 
   invalidateReportCache(input.user_id);
+  setOutboxPendingHint(true);
   return { ok: true, transaction: localTx, queuedOffline: true };
 }
 
@@ -314,6 +330,7 @@ export async function updateOrDeleteTransactionOfflineFirst(
   });
 
   invalidateReportCache(userId);
+  setOutboxPendingHint(true);
   return { transaction: updated, queuedOffline: true };
 }
 
@@ -376,6 +393,7 @@ export async function toggleNoSpendingDayOfflineFirst(
     });
   });
 
+  setOutboxPendingHint(true);
   return { queuedOffline: true };
 }
 
@@ -386,6 +404,7 @@ export async function flushOutboxForUser(userId: string): Promise<{
   const db = getLocalDb();
   const items = await db.outbox.where("user_id").equals(userId).sortBy("seq");
   if (items.length === 0) {
+    setOutboxPendingHint(false);
     return { status: "synced", pendingCount: 0 };
   }
 
@@ -451,6 +470,7 @@ export async function flushOutboxForUser(userId: string): Promise<{
     });
 
     const remaining = await db.outbox.where("user_id").equals(userId).count();
+    setOutboxPendingHint(remaining > 0);
     if (
       typeof window !== "undefined" &&
       body.appliedTransactions &&

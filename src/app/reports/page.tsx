@@ -87,6 +87,7 @@ export default async function ReportsPage() {
       initialSavedViews={initialSavedViews}
       initialShareLinks={initialShareLinks}
       initialTodayDate={todayDate}
+      deferInitialSync={!ctx.hasHousehold}
     />
   );
 }

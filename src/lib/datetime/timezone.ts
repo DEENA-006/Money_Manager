@@ -1,13 +1,26 @@
 import { APP_CONFIG } from "@/config/app";
 
+const MAX_TZ_CACHE = 64;
+const validTimezoneCache = new Map<string, boolean>();
+const dateKeyFormatterCache = new Map<string, Intl.DateTimeFormat>();
+const dateTimeFormatterCache = new Map<string, Intl.DateTimeFormat>();
+
 export function isValidTimezone(tz: string): boolean {
   if (!tz || typeof tz !== "string") return false;
+  const cached = validTimezoneCache.get(tz);
+  if (cached !== undefined) return cached;
+  let valid = false;
   try {
     new Intl.DateTimeFormat("en-US", { timeZone: tz });
-    return true;
+    valid = true;
   } catch {
-    return false;
+    valid = false;
   }
+  if (validTimezoneCache.size >= MAX_TZ_CACHE) {
+    validTimezoneCache.clear();
+  }
+  validTimezoneCache.set(tz, valid);
+  return valid;
 }
 
 export function detectDeviceTimezone(): string {
@@ -41,12 +54,20 @@ export function getLocalDateKeyInTimezone(
     throw new Error("Invalid transaction date");
   }
   const safeTz = normalizeTimezone(timezone);
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: safeTz,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(date);
+  let keyFmt = dateKeyFormatterCache.get(safeTz);
+  if (!keyFmt) {
+    if (dateKeyFormatterCache.size >= MAX_TZ_CACHE) {
+      dateKeyFormatterCache.clear();
+    }
+    keyFmt = new Intl.DateTimeFormat("en-CA", {
+      timeZone: safeTz,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+    dateKeyFormatterCache.set(safeTz, keyFmt);
+  }
+  const parts = keyFmt.formatToParts(date);
 
   const map = Object.fromEntries(parts.map((p) => [p.type, p.value]));
   return `${map.year}-${map.month}-${map.day}`;
@@ -69,10 +90,20 @@ export function formatDateInTimezone(
   if (Number.isNaN(date.getTime())) {
     return "";
   }
-  return new Intl.DateTimeFormat(locale, {
-    ...options,
-    timeZone: normalizeTimezone(timezone),
-  }).format(date);
+  const safeTz = normalizeTimezone(timezone);
+  const cacheKey = `${locale}|${safeTz}|${JSON.stringify(options)}`;
+  let fmt = dateTimeFormatterCache.get(cacheKey);
+  if (!fmt) {
+    if (dateTimeFormatterCache.size >= MAX_TZ_CACHE) {
+      dateTimeFormatterCache.clear();
+    }
+    fmt = new Intl.DateTimeFormat(locale, {
+      ...options,
+      timeZone: safeTz,
+    });
+    dateTimeFormatterCache.set(cacheKey, fmt);
+  }
+  return fmt.format(date);
 }
 
 /**

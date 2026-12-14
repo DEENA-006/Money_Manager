@@ -12,7 +12,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { useI18n } from "@/components/providers/i18n-provider";
-import { LOCALE_LABELS } from "@/lib/i18n";
+import { LOCALE_LABELS } from "@/lib/i18n/config";
 import { formatDateInTimezone } from "@/lib/datetime/timezone";
 import {
   refreshNotificationSnapshot,

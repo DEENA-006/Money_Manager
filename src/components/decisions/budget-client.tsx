@@ -488,7 +488,7 @@ export function BudgetClient({
                         className={cn(
                           "rounded-2xl border p-3.5",
                           isOver
-                            ? "border-destructive/60 bg-expense-muted/45 ring-1 ring-destructive/30"
+                            ? "mm-overbudget-pulse border-destructive/60 bg-expense-muted/45 ring-1 ring-destructive/30"
                             : "border-border bg-background/60"
                         )}
                       >

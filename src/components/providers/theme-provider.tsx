@@ -113,10 +113,19 @@ export function ThemeProvider({
 
   React.useEffect(() => {
     const root = document.documentElement;
-    root.classList.toggle("dark", resolvedTheme === "dark");
-    root.style.colorScheme = resolvedTheme;
-    root.setAttribute("data-palette", palette);
-    root.setAttribute("data-text-size", textSize);
+    const wantsDark = resolvedTheme === "dark";
+    if (root.classList.contains("dark") !== wantsDark) {
+      root.classList.toggle("dark", wantsDark);
+    }
+    if (root.style.colorScheme !== resolvedTheme) {
+      root.style.colorScheme = resolvedTheme;
+    }
+    if (root.getAttribute("data-palette") !== palette) {
+      root.setAttribute("data-palette", palette);
+    }
+    if (root.getAttribute("data-text-size") !== textSize) {
+      root.setAttribute("data-text-size", textSize);
+    }
   }, [resolvedTheme, palette, textSize]);
 
   React.useEffect(() => {

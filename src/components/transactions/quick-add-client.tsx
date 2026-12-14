@@ -12,17 +12,17 @@ import { AppShell } from "@/components/layout/app-shell";
 import { QuickAddForm } from "@/components/transactions/quick-add-form";
 import { QuickAddSkeleton } from "@/components/ui/skeletons";
 
-const emptySubscribe = () => () => {};
-
 interface QuickAddClientProps {
   userId: string;
   userEmail: string | null;
   initialSettings: LocalSettings | null;
   hasHousehold: boolean;
   initialDate?: string | null;
+  initialTodayDate?: string;
   initialCategories?: LocalCategory[];
   initialShortcuts?: LocalShortcut[];
   initialTransactions?: LocalTransaction[];
+  deferInitialSync?: boolean;
 }
 
 export function QuickAddClient({
@@ -31,20 +31,20 @@ export function QuickAddClient({
   initialSettings,
   hasHousehold,
   initialDate,
+  initialTodayDate,
   initialCategories,
   initialShortcuts,
   initialTransactions,
+  deferInitialSync = false,
 }: QuickAddClientProps) {
-  const isHydrated = React.useSyncExternalStore(
-    emptySubscribe,
-    () => true,
-    () => false
-  );
   const workspace = useWorkspaceData(userId, initialSettings, null, null, {
     categories: initialCategories,
     shortcuts: initialShortcuts,
     transactions: initialTransactions,
+    deferSync: deferInitialSync,
   });
+
+  const showSkeleton = workspace.loading && workspace.categories.length === 0;
 
   return (
     <AppShell
@@ -53,7 +53,7 @@ export function QuickAddClient({
       timezone={workspace.settings?.timezone ?? initialSettings?.timezone ?? null}
       serverPalette={workspace.settings?.palette ?? initialSettings?.palette ?? null}
     >
-      {!isHydrated || workspace.loading ? (
+      {showSkeleton ? (
         <QuickAddSkeleton />
       ) : (
         <QuickAddForm
@@ -65,6 +65,7 @@ export function QuickAddClient({
           transactions={workspace.transactions}
           hasHousehold={hasHousehold}
           initialDate={initialDate}
+          initialTodayDate={initialTodayDate}
           onTransactionSaved={(tx) =>
             workspace.setTransactions((prev) => [
               tx,

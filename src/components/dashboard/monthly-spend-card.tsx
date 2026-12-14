@@ -1,12 +1,14 @@
 "use client";
 
 import * as React from "react";
-import dynamic from "next/dynamic";
 import type { AppLocale } from "@/config/app";
 import { formatCurrency, type NumberFormatMode } from "@/lib/format/currency";
 import type { CategorySpendSlice } from "@/lib/dashboard/aggregations";
 import { CategoryIcon } from "@/lib/categories/icons";
 import { useI18n } from "@/components/providers/i18n-provider";
+import { useChangedHighlight } from "@/lib/motion";
+import { RollingCurrency } from "@/components/motion/rolling-number";
+import { ChartViewportGate } from "@/components/charts/chart-viewport-gate";
 import {
   FullWidthFooterLink,
   WidgetCard,
@@ -27,21 +29,30 @@ interface MonthlySpendCardProps {
   titleOverride?: string;
 }
 
-const LazyMonthlySpendDonut = dynamic(
-  () =>
-    import("@/components/charts/dashboard-recharts").then(
-      (mod) => mod.MonthlySpendDonutChart
-    ),
-  {
-    ssr: false,
-    loading: () => (
-      <div
-        aria-hidden="true"
-        className="size-40 rounded-full bg-muted/45 motion-safe:animate-pulse"
-      />
-    ),
-  }
+const MonthlySpendDonutLazy = React.lazy(() =>
+  import("@/components/charts/dashboard-recharts").then((mod) => ({
+    default: mod.MonthlySpendDonutChart,
+  }))
 );
+
+const MONTHLY_SPEND_FALLBACK = (
+  <div
+    aria-hidden="true"
+    className="size-40 rounded-full bg-muted/45 motion-safe:animate-pulse"
+  />
+);
+
+function LazyMonthlySpendDonut(
+  props: React.ComponentProps<
+    typeof import("@/components/charts/dashboard-recharts").MonthlySpendDonutChart
+  >
+) {
+  return (
+    <React.Suspense fallback={MONTHLY_SPEND_FALLBACK}>
+      <MonthlySpendDonutLazy {...props} />
+    </React.Suspense>
+  );
+}
 
 export function MonthlySpendCard({
   loading,
@@ -57,10 +68,15 @@ export function MonthlySpendCard({
 }: MonthlySpendCardProps) {
   const { t } = useI18n();
   const hasSpend = slices.length > 0;
+  const highlighted = useChangedHighlight(
+    `${totalDecimal}:${slices.length}`,
+    !loading && !error
+  );
 
   return (
     <WidgetCard
       title={titleOverride ?? t("dashboard.monthlySpendTitle")}
+      highlighted={highlighted}
       className="min-h-[260px]"
     >
       {loading ? (
@@ -92,11 +108,13 @@ export function MonthlySpendCard({
         <div className="flex flex-1 flex-col justify-between">
           <div>
             <p className="font-display text-2xl font-bold tracking-tight text-foreground tabular-nums">
-              {formatCurrency(totalDecimal, {
-                currency,
-                numberFormat,
-                locale,
-              })}
+              <RollingCurrency
+                value={totalDecimal}
+                currency={currency}
+                numberFormat={numberFormat}
+                locale={locale}
+                ready={!loading && !error}
+              />
             </p>
 
             <div className="mt-3 flex flex-col items-center gap-4 sm:flex-row">
@@ -105,12 +123,14 @@ export function MonthlySpendCard({
                 aria-label={t("dashboard.chartSummarySpend")}
                 className="relative h-40 w-40 shrink-0"
               >
-                <LazyMonthlySpendDonut
-                  slices={slices}
-                  currency={currency}
-                  numberFormat={numberFormat}
-                  locale={locale}
-                />
+                <ChartViewportGate minHeight={160} deferUntilActive className="size-40">
+                  <LazyMonthlySpendDonut
+                    slices={slices}
+                    currency={currency}
+                    numberFormat={numberFormat}
+                    locale={locale}
+                  />
+                </ChartViewportGate>
 
                 <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-2 text-center">
                   <span className="max-w-[78px] truncate font-mono text-xs font-bold text-foreground tabular-nums">

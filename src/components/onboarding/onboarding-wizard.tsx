@@ -12,7 +12,7 @@ import {
   Smartphone,
 } from "lucide-react";
 import { APP_CONFIG, SUPPORTED_LOCALES, type AppLocale } from "@/config/app";
-import { LOCALE_LABELS } from "@/lib/i18n";
+import { LOCALE_LABELS } from "@/lib/i18n/config";
 import { SUPPORTED_CURRENCIES, type NumberFormatMode } from "@/lib/format/currency";
 import { COMMON_TIMEZONES, detectDeviceTimezone } from "@/lib/datetime/timezone";
 import { subscribeBrowserToPush } from "@/lib/push/client-subscribe";

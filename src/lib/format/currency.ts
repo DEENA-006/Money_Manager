@@ -1,5 +1,5 @@
 import type { AppLocale } from "@/config/app";
-import { LOCALE_LABELS } from "@/lib/i18n";
+import { LOCALE_LABELS } from "@/lib/i18n/config";
 import {
   getCurrencyMinorExponent,
   minorToDecimalString,
@@ -8,6 +8,45 @@ import {
 
 export type NumberFormatMode = "auto" | "indian" | "standard";
 export type MoneyInput = string | bigint;
+
+const MAX_FORMATTER_CACHE = 64;
+const currencyFormatterCache = new Map<string, Intl.NumberFormat>();
+const integerFormatterCache = new Map<string, Intl.NumberFormat>();
+
+function getCurrencyFormatter(
+  intlLocale: string,
+  code: string,
+  minFrac: number,
+  maxFrac: number
+): Intl.NumberFormat {
+  const key = `${intlLocale}|${code}|${minFrac}|${maxFrac}`;
+  const existing = currencyFormatterCache.get(key);
+  if (existing) return existing;
+  if (currencyFormatterCache.size >= MAX_FORMATTER_CACHE) {
+    currencyFormatterCache.clear();
+  }
+  const formatter = new Intl.NumberFormat(intlLocale, {
+    style: "currency",
+    currency: code,
+    minimumFractionDigits: minFrac,
+    maximumFractionDigits: maxFrac,
+  });
+  currencyFormatterCache.set(key, formatter);
+  return formatter;
+}
+
+function getIntegerFormatter(intlLocale: string): Intl.NumberFormat {
+  const existing = integerFormatterCache.get(intlLocale);
+  if (existing) return existing;
+  if (integerFormatterCache.size >= MAX_FORMATTER_CACHE) {
+    integerFormatterCache.clear();
+  }
+  const formatter = new Intl.NumberFormat(intlLocale, {
+    maximumFractionDigits: 0,
+  });
+  integerFormatterCache.set(intlLocale, formatter);
+  return formatter;
+}
 
 export interface FormatCurrencyOptions {
   currency?: string;
@@ -83,12 +122,9 @@ export function formatCurrency(
   const isWhole = exponent === 0 || absMinor % BigInt(10 ** exponent) === BigInt(0);
 
   const intlLocale = resolveNumberLocale(code, numberFormat, locale);
-  const formatter = new Intl.NumberFormat(intlLocale, {
-    style: "currency",
-    currency: code,
-    minimumFractionDigits: minimumFractionDigits ?? (isWhole ? 0 : exponent),
-    maximumFractionDigits: maximumFractionDigits ?? exponent,
-  });
+  const minFrac = minimumFractionDigits ?? (isWhole ? 0 : exponent);
+  const maxFrac = maximumFractionDigits ?? exponent;
+  const formatter = getCurrencyFormatter(intlLocale, code, minFrac, maxFrac);
 
   // Pass exact decimal string to Intl.NumberFormat (supported in ES2020+ / Intl v3) to avoid float precision loss.
   const formatted = formatter.format(absDecimal as unknown as number);
@@ -103,9 +139,7 @@ export function formatIntegerCount(
 ): string {
   const { currency = "INR", numberFormat = "auto", locale = "en" } = options;
   const intlLocale = resolveNumberLocale(currency, numberFormat, locale);
-  return new Intl.NumberFormat(intlLocale, {
-    maximumFractionDigits: 0,
-  }).format(value);
+  return getIntegerFormatter(intlLocale).format(value);
 }
 
 /**
@@ -124,9 +158,7 @@ export function formatLiveAmountDisplay(
   const intlLocale = resolveNumberLocale(currency, numberFormat, locale);
 
   const formattedInt = rawInt
-    ? new Intl.NumberFormat(intlLocale, { maximumFractionDigits: 0 }).format(
-        BigInt(rawInt) as unknown as number
-      )
+    ? getIntegerFormatter(intlLocale).format(BigInt(rawInt) as unknown as number)
     : "0";
 
   if (clean.includes(".")) {

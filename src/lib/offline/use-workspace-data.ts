@@ -1,17 +1,14 @@
 "use client";
 
 import * as React from "react";
-import {
-  getLocalDb,
-  type LocalCategory,
-  type LocalDailyLog,
-  type LocalSettings,
-  type LocalShortcut,
-  type LocalSummaryCache,
-  type LocalTransaction,
+import type {
+  LocalCategory,
+  LocalDailyLog,
+  LocalSettings,
+  LocalShortcut,
+  LocalSummaryCache,
+  LocalTransaction,
 } from "@/lib/offline/db";
-import { invalidateReportCache } from "@/lib/reports/reports";
-import { syncPaletteFromServer } from "@/lib/offline/palette-sync";
 import type { HouseholdMemberSummary } from "@/lib/household/context";
 import type { RecurringRuleRow } from "@/lib/recurring/processor";
 import type {
@@ -67,11 +64,14 @@ export function useWorkspaceData(
     categories?: LocalCategory[];
     shortcuts?: LocalShortcut[];
     transactions?: LocalTransaction[];
+    dailyLogs?: LocalDailyLog[];
+    deferSync?: boolean;
   }
 ): WorkspaceSnapshot {
   const hasInitialCore = Boolean(
     initialWorkspace?.categories && initialWorkspace.categories.length > 0
   );
+  const shouldDeferInitialSync = Boolean(hasInitialCore && initialWorkspace?.deferSync);
   const [loading, setLoading] = React.useState(!hasInitialCore);
   const [error, setError] = React.useState(false);
   const [settings, setSettings] = React.useState<LocalSettings | null>(
@@ -86,7 +86,9 @@ export function useWorkspaceData(
   const [transactions, setTransactions] = React.useState<LocalTransaction[]>(
     initialWorkspace?.transactions ?? []
   );
-  const [dailyLogs, setDailyLogs] = React.useState<LocalDailyLog[]>([]);
+  const [dailyLogs, setDailyLogs] = React.useState<LocalDailyLog[]>(
+    initialWorkspace?.dailyLogs ?? []
+  );
   const [recurringRules, setRecurringRules] = React.useState<RecurringRuleRow[]>([]);
   const [summaries, setSummaries] = React.useState<LocalSummaryCache | null>(
     initialSummaries ?? null
@@ -113,6 +115,7 @@ export function useWorkspaceData(
   const [pendingTransactionCount, setPendingTransactionCount] = React.useState(0);
 
   const loadFromDexie = React.useCallback(async (uid: string) => {
+    const { getLocalDb } = await import("@/lib/offline/db");
     const db = getLocalDb();
     const s = await db.settings.get(uid);
     const activeHouseholdId = s?.active_household_id ?? null;
@@ -230,6 +233,10 @@ export function useWorkspaceData(
         householdMembers?: HouseholdMemberSummary[];
       };
 
+      const [{ getLocalDb }, { syncPaletteFromServer }] = await Promise.all([
+        import("@/lib/offline/db"),
+        import("@/lib/offline/palette-sync"),
+      ]);
       const db = getLocalDb();
       const pendingOutbox = await db.outbox.where("user_id").equals(userId).toArray();
       const pendingTxIds = new Set(
@@ -328,6 +335,20 @@ export function useWorkspaceData(
         }
       );
 
+      if (data.settings) {
+        setSettings({
+          ...data.settings,
+          palette: data.settings.palette === "gold" ? "gold" : "green",
+        });
+      }
+      if (data.categories.length > 0) setCategories(data.categories);
+      if (data.shortcuts.length > 0 || data.categories.length > 0) {
+        setShortcuts(data.shortcuts);
+      }
+      if (data.transactions.length > 0 || pendingTxIds.size === 0) {
+        setTransactions(data.transactions);
+      }
+      setDailyLogs(data.dailyLogs);
       if (data.summaries) {
         setSummaries(data.summaries);
       }
@@ -341,8 +362,10 @@ export function useWorkspaceData(
         setHouseholdMembers(data.householdMembers);
       }
       setRecurringRules(data.recurringRules);
-      await loadFromDexie(userId);
-      invalidateReportCache(userId);
+      setPendingTransactionCount(pendingTxIds.size);
+      void import("@/lib/reports/reports").then(({ invalidateReportCache }) =>
+        invalidateReportCache(userId)
+      );
     } catch {
       if (!hasLocal) {
         setError(true);
@@ -354,13 +377,23 @@ export function useWorkspaceData(
 
   React.useEffect(() => {
     let active = true;
+    const online = typeof navigator !== "undefined" ? navigator.onLine : true;
+    if (shouldDeferInitialSync && online) {
+      const timer = window.setTimeout(() => {
+        if (active) void reload();
+      }, 5200);
+      return () => {
+        active = false;
+        window.clearTimeout(timer);
+      };
+    }
     queueMicrotask(() => {
       if (active) void reload();
     });
     return () => {
       active = false;
     };
-  }, [reload]);
+  }, [reload, shouldDeferInitialSync]);
 
   React.useEffect(() => {
     if (!userId || typeof window === "undefined") return;

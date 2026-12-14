@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { cookies } from "next/headers";
 import {
   Inter,
   JetBrains_Mono,
@@ -6,6 +7,7 @@ import {
   Playfair_Display,
 } from "next/font/google";
 import { APP_CONFIG } from "@/config/app";
+import { getMessages, normalizeLocale } from "@/lib/i18n";
 import { ThemeProvider } from "@/components/providers/theme-provider";
 import { I18nProvider } from "@/components/providers/i18n-provider";
 import { PwaRegister } from "@/components/pwa/pwa-register";
@@ -81,6 +83,22 @@ const THEME_INIT_SCRIPT = `
     r.setAttribute('data-text-size', ['normal','large','xl'].indexOf(s) !== -1 ? s : 'normal');
     r.setAttribute('data-motion-pref', m);
     r.setAttribute('data-motion', resolvedMotion);
+    var l = localStorage.getItem('mm_locale');
+    if (l === 'ta' || l === 'hi') {
+      document.cookie = 'mm_locale=' + l + '; path=/; max-age=31536000; SameSite=Lax';
+      r.lang = l;
+      if (r.getAttribute('data-ssr-locale') !== l) {
+        r.setAttribute('data-locale-pending', l);
+        setTimeout(function(){ r.removeAttribute('data-locale-pending'); }, 1500);
+        window.__mmLocalePreload = {
+          locale: l,
+          promise: fetch('/api/i18n/' + l).then(function(res){ return res.ok ? res.json() : null; }).catch(function(){ return null; })
+        };
+      }
+    } else if (l === 'en') {
+      document.cookie = 'mm_locale=en; path=/; max-age=31536000; SameSite=Lax';
+      r.lang = 'en';
+    }
   } catch(e) {}
 })();
 `;
@@ -90,7 +108,16 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const ctx = await getAuthenticatedAppContext().catch(() => null);
+  const [ctx, cookieStore] = await Promise.all([
+    getAuthenticatedAppContext().catch(() => null),
+    cookies().catch(() => null),
+  ]);
+  const cookieLocale = cookieStore?.get("mm_locale")?.value;
+  const initialLocale = normalizeLocale(
+    cookieLocale ?? ctx?.settings?.language ?? APP_CONFIG.defaultLanguage
+  );
+  const initialMessages =
+    initialLocale === "en" ? undefined : getMessages(initialLocale);
   const lockInitial = {
     appLockEnabled: Boolean(ctx?.settings?.app_lock_enabled),
     biometricEnabled: Boolean(ctx?.settings?.app_lock_biometric_enabled),
@@ -101,7 +128,8 @@ export default async function RootLayout({
 
   return (
     <html
-      lang="en"
+      lang={initialLocale}
+      data-ssr-locale={initialLocale}
       data-palette="green"
       data-text-size="normal"
       data-motion="full"
@@ -114,7 +142,7 @@ export default async function RootLayout({
       </head>
       <body className="min-h-dvh bg-frame text-foreground antialiased">
         <ThemeProvider initialTheme="light" initialPalette="green">
-          <I18nProvider>
+          <I18nProvider initialLocale={initialLocale} initialMessages={initialMessages}>
             <AppLockProvider value={lockInitial}>
               <PwaRegister />
               {children}

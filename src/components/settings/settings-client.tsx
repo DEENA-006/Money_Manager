@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Check, LoaderCircle, Lock, Send, ShieldCheck, Users } from "lucide-react";
 import { APP_CONFIG, SUPPORTED_LOCALES, type AppLocale } from "@/config/app";
-import { LOCALE_LABELS } from "@/lib/i18n";
+import { LOCALE_LABELS } from "@/lib/i18n/config";
 import { SUPPORTED_CURRENCIES, type NumberFormatMode } from "@/lib/format/currency";
 import { COMMON_TIMEZONES, getLocalDateKeyInTimezone } from "@/lib/datetime/timezone";
 import { getLocalDb, type LocalSettings } from "@/lib/offline/db";

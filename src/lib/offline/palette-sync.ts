@@ -1,5 +1,5 @@
 import type { ThemePalette } from "@/components/providers/theme-provider";
-import { getLocalDb, type LocalSettings } from "@/lib/offline/db";
+import type { LocalSettings } from "@/lib/offline/db";
 
 export const PALETTE_STORAGE_KEY = "mm_palette";
 export const PALETTE_PENDING_KEY = "mm_palette_pending";
@@ -71,6 +71,7 @@ export async function savePaletteOfflineFirst({
   applyPaletteToLocalStorage(clean, { markPending: !isOnline });
 
   try {
+    const { getLocalDb } = await import("@/lib/offline/db");
     const db = getLocalDb();
     await db.settings.where("user_id").equals(userId).modify({ palette: clean });
   } catch {
@@ -92,6 +93,7 @@ export async function savePaletteOfflineFirst({
       return { synced: false };
     }
     const body = (await res.json()) as { settings: LocalSettings };
+    const { getLocalDb } = await import("@/lib/offline/db");
     const db = getLocalDb();
     await db.settings.put({ ...body.settings, palette: clean });
     applyPaletteToLocalStorage(clean, { clearPending: true });
@@ -119,6 +121,7 @@ export async function flushPendingPaletteForUser(
     });
     if (!res.ok) return null;
     const body = (await res.json()) as { settings: LocalSettings };
+    const { getLocalDb } = await import("@/lib/offline/db");
     const db = getLocalDb();
     await db.settings.put({ ...body.settings, palette: pending });
     applyPaletteToLocalStorage(pending, { clearPending: true });

@@ -17,33 +17,16 @@ import {
   Link2,
   Printer,
   Share2,
-  Target,
   Trash2,
   X,
 } from "lucide-react";
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  ComposedChart,
-  Line,
-  Pie,
-  PieChart,
-  ReferenceLine,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
 import { APP_CONFIG } from "@/config/app";
-import { LOCALE_LABELS } from "@/lib/i18n";
+import { LOCALE_LABELS } from "@/lib/i18n/config";
 import {
   formatDateInTimezone,
   getLocalDateKeyInTimezone,
 } from "@/lib/datetime/timezone";
 import { resolveCategoryLabel } from "@/lib/categories/defaults";
-import { CategoryIcon } from "@/lib/categories/icons";
 import { formatCurrency } from "@/lib/format/currency";
 import { addDaysIso, daysInMonth } from "@/lib/recurring/schedule";
 import {
@@ -65,10 +48,6 @@ import {
   type ReportFilterState,
   type StudioReportModel,
 } from "@/lib/reports/reports";
-import {
-  generateStudioReportExcelBuffer,
-  generateStudioReportPdfBuffer,
-} from "@/lib/export/reports";
 import type { BudgetRecord, SavingsGoalRecord } from "@/lib/decisions/types";
 import type {
   LocalCategory,
@@ -80,10 +59,12 @@ import { useWorkspaceData } from "@/lib/offline/use-workspace-data";
 import { useI18n } from "@/components/providers/i18n-provider";
 import { AppShell } from "@/components/layout/app-shell";
 import { WidgetCard, WidgetSkeleton } from "@/components/dashboard/shared-card-chrome";
-import { NeedsWantsCard } from "@/components/analytics/needs-wants-card";
 import { MemberFilterBar } from "@/components/household/member-filter-bar";
 import { FloatingAddButton } from "@/components/transactions/floating-add-button";
+import { ChartViewportGate } from "@/components/charts/chart-viewport-gate";
 import { LazyQuickAddSheet } from "@/components/transactions/lazy-overlays";
+import type { ProgressStepItem } from "@/components/motion/honest-progress";
+import { getElementRectSnapshot, type OriginRectSnapshot } from "@/lib/motion";
 import type {
   ReportDefaultRange,
   ReportNeedWantFilter,
@@ -92,14 +73,54 @@ import type {
 } from "@/lib/validation/phase8";
 import { cn } from "@/lib/utils";
 
-const CHART_COLORS = [
-  "var(--chart-1)",
-  "var(--chart-2)",
-  "var(--chart-3)",
-  "var(--chart-4)",
-  "var(--chart-5)",
-  "var(--chart-6)",
-] as const;
+import { LazyHonestProgressBar } from "@/components/motion/lazy-celebration";
+
+const ReportsChartsLazy = React.lazy(() =>
+  import("@/components/reports/reports-charts").then((m) => ({
+    default: m.ReportsCharts,
+  }))
+);
+
+const REPORTS_CHARTS_FALLBACK = (
+  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+    <div className="card-soft-surface min-h-[320px] rounded-[18px] bg-card p-5">
+      <WidgetSkeleton rows={4} />
+    </div>
+    <div className="card-soft-surface min-h-[320px] rounded-[18px] bg-card p-5">
+      <WidgetSkeleton rows={4} />
+    </div>
+  </div>
+);
+
+function LazyReportsCharts(
+  props: React.ComponentProps<
+    typeof import("@/components/reports/reports-charts").ReportsCharts
+  >
+) {
+  return (
+    <React.Suspense fallback={REPORTS_CHARTS_FALLBACK}>
+      <ReportsChartsLazy {...props} />
+    </React.Suspense>
+  );
+}
+
+const ReportsDetailGridLazy = React.lazy(() =>
+  import("@/components/reports/reports-detail-grid").then((m) => ({
+    default: m.ReportsDetailGrid,
+  }))
+);
+
+function LazyReportsDetailGrid(
+  props: React.ComponentProps<
+    typeof import("@/components/reports/reports-detail-grid").ReportsDetailGrid
+  >
+) {
+  return (
+    <React.Suspense fallback={null}>
+      <ReportsDetailGridLazy {...props} />
+    </React.Suspense>
+  );
+}
 
 export interface SavedReportViewRow {
   id: string;
@@ -146,6 +167,7 @@ export interface ReportsClientProps {
   initialSavedViews?: SavedReportViewRow[];
   initialShareLinks?: ReportShareLinkRow[];
   initialTodayDate?: string;
+  deferInitialSync?: boolean;
 }
 
 function downloadBlob(blob: Blob, filename: string) {
@@ -173,19 +195,30 @@ export function ReportsClient({
   initialSavedViews = [],
   initialShareLinks = [],
   initialTodayDate,
+  deferInitialSync = false,
 }: ReportsClientProps) {
-  const uid = React.useId().replace(/:/g, "");
   const { locale, t } = useI18n();
   const bcp47 = LOCALE_LABELS[locale].bcp47;
 
-  const workspace = useWorkspaceData(userId, initialSettings, null, {
-    budgets: initialBudgets,
-    goals: initialGoals,
-    plannedExpenses: [],
-    loans: [],
-    billsDues: [],
-    unusualAlerts: [],
-  });
+  const workspace = useWorkspaceData(
+    userId,
+    initialSettings,
+    null,
+    {
+      budgets: initialBudgets,
+      goals: initialGoals,
+      plannedExpenses: [],
+      loans: [],
+      billsDues: [],
+      unusualAlerts: [],
+    },
+    {
+      categories: initialCategories,
+      shortcuts: initialShortcuts,
+      transactions: initialTransactions,
+      deferSync: deferInitialSync,
+    }
+  );
 
   const effectiveSettings = workspace.settings ?? initialSettings;
   const timezone = effectiveSettings?.timezone ?? APP_CONFIG.defaultTimezone;
@@ -221,11 +254,18 @@ export function ReportsClient({
   const [memberFilter, setMemberFilter] = React.useState<MemberFilterValue>("all");
 
   const [filtersOpen, setFiltersOpen] = React.useState(false);
-  const [collapsedLegends, setCollapsedLegends] = React.useState<
-    Record<string, boolean>
-  >({});
   const [cacheEpoch, setCacheEpoch] = React.useState(0);
   const [sheetOpen, setSheetOpen] = React.useState(false);
+  const [sheetMounted, setSheetMounted] = React.useState(false);
+  const [sheetOriginRect, setSheetOriginRect] =
+    React.useState<OriginRectSnapshot | null>(null);
+  const sheetTriggerRef = React.useRef<HTMLElement | null>(null);
+  const openQuickAddSheet = React.useCallback((triggerEl?: HTMLElement | null) => {
+    sheetTriggerRef.current = triggerEl ?? null;
+    setSheetOriginRect(getElementRectSnapshot(triggerEl ?? null));
+    setSheetMounted(true);
+    setSheetOpen(true);
+  }, []);
   const [drilldown, setDrilldown] = React.useState<DrilldownState | null>(null);
 
   const [savedViews, setSavedViews] =
@@ -240,9 +280,11 @@ export function ReportsClient({
   const [latestShareUrl, setLatestShareUrl] = React.useState<string | null>(null);
   const [copiedShareUrl, setCopiedShareUrl] = React.useState(false);
   const [exportBusy, setExportBusy] = React.useState<"pdf" | "xlsx" | null>(null);
-  const [mobileChartIdx, setMobileChartIdx] = React.useState(0);
-
-  const touchStartXRef = React.useRef<number | null>(null);
+  const [exportProgress, setExportProgress] = React.useState<{
+    title: string;
+    percent: number;
+    steps: ProgressStepItem[];
+  } | null>(null);
 
   React.useEffect(() => {
     const onInvalidate = () => setCacheEpoch((n) => n + 1);
@@ -337,7 +379,6 @@ export function ReportsClient({
 
   const handleSelectTab = (nextTab: ReportTab) => {
     setTab(nextTab);
-    setMobileChartIdx(0);
     const nextBounds = resolveInitialRangeForTab(nextTab, todayDate, weekStartDay);
     setDateFrom(nextBounds.dateFrom);
     setDateTo(nextBounds.dateTo);
@@ -368,10 +409,6 @@ export function ReportsClient({
     setTab("month");
     setDateFrom(next.dateFrom);
     setDateTo(next.dateTo);
-  };
-
-  const toggleLegend = (cardId: string) => {
-    setCollapsedLegends((prev) => ({ ...prev, [cardId]: !prev[cardId] }));
   };
 
   const openDrilldown = React.useCallback(
@@ -461,7 +498,27 @@ export function ReportsClient({
 
   const handleExportExcel = async () => {
     setExportBusy("xlsx");
+    setExportProgress({
+      title: t("reports.exportExcel"),
+      percent: 30,
+      steps: [
+        { id: "read", label: t("motion.stepReadingData"), status: "done" },
+        { id: "calc", label: t("motion.stepCalculatingTotals"), status: "active" },
+        { id: "build", label: t("motion.stepBuildingExcel"), status: "pending" },
+      ],
+    });
     try {
+      await Promise.resolve();
+      setExportProgress({
+        title: t("reports.exportExcel"),
+        percent: 70,
+        steps: [
+          { id: "read", label: t("motion.stepReadingData"), status: "done" },
+          { id: "calc", label: t("motion.stepCalculatingTotals"), status: "done" },
+          { id: "build", label: t("motion.stepBuildingExcel"), status: "active" },
+        ],
+      });
+      const { generateStudioReportExcelBuffer } = await import("@/lib/export/reports");
       const buf = await generateStudioReportExcelBuffer({
         report,
         categories,
@@ -469,6 +526,15 @@ export function ReportsClient({
         numberFormat,
         locale,
         uncategorizedLabel: t("categories.others"),
+      });
+      setExportProgress({
+        title: t("reports.exportExcel"),
+        percent: 100,
+        steps: [
+          { id: "read", label: t("motion.stepReadingData"), status: "done" },
+          { id: "calc", label: t("motion.stepCalculatingTotals"), status: "done" },
+          { id: "build", label: t("motion.stepBuildingExcel"), status: "done" },
+        ],
       });
       downloadBlob(
         new Blob([buf], {
@@ -478,12 +544,33 @@ export function ReportsClient({
       );
     } finally {
       setExportBusy(null);
+      setExportProgress(null);
     }
   };
 
   const handleExportPdf = async () => {
     setExportBusy("pdf");
+    setExportProgress({
+      title: t("reports.exportPdf"),
+      percent: 30,
+      steps: [
+        { id: "read", label: t("motion.stepReadingData"), status: "done" },
+        { id: "calc", label: t("motion.stepCalculatingTotals"), status: "active" },
+        { id: "build", label: t("motion.stepBuildingPdf"), status: "pending" },
+      ],
+    });
     try {
+      await Promise.resolve();
+      setExportProgress({
+        title: t("reports.exportPdf"),
+        percent: 70,
+        steps: [
+          { id: "read", label: t("motion.stepReadingData"), status: "done" },
+          { id: "calc", label: t("motion.stepCalculatingTotals"), status: "done" },
+          { id: "build", label: t("motion.stepBuildingPdf"), status: "active" },
+        ],
+      });
+      const { generateStudioReportPdfBuffer } = await import("@/lib/export/reports");
       const buf = await generateStudioReportPdfBuffer({
         report,
         currency,
@@ -491,12 +578,22 @@ export function ReportsClient({
         locale,
         title: `Money Manager Financial Report (${filtersState.dateFrom} - ${filtersState.dateTo})`,
       });
+      setExportProgress({
+        title: t("reports.exportPdf"),
+        percent: 100,
+        steps: [
+          { id: "read", label: t("motion.stepReadingData"), status: "done" },
+          { id: "calc", label: t("motion.stepCalculatingTotals"), status: "done" },
+          { id: "build", label: t("motion.stepBuildingPdf"), status: "done" },
+        ],
+      });
       downloadBlob(
         new Blob([buf], { type: "application/pdf" }),
         `money-manager-report-${filtersState.dateFrom}-to-${filtersState.dateTo}.pdf`
       );
     } finally {
       setExportBusy(null);
+      setExportProgress(null);
     }
   };
 
@@ -561,14 +658,6 @@ export function ReportsClient({
     }
   };
 
-  const handleSwipeTouchEnd = (endX: number) => {
-    if (touchStartXRef.current === null) return;
-    const dx = endX - touchStartXRef.current;
-    touchStartXRef.current = null;
-    if (Math.abs(dx) < 48) return;
-    setMobileChartIdx((prev) => (dx < 0 ? (prev + 1) % 3 : (prev + 2) % 3));
-  };
-
   const asOfFormatted = formatDateInTimezone(report.asOfIso, timezone, bcp47, {
     month: "short",
     day: "numeric",
@@ -599,16 +688,7 @@ export function ReportsClient({
       serverPalette={effectiveSettings?.palette ?? null}
       wideLayout
     >
-      <div
-        className="w-full min-w-0 space-y-5 print-report-root"
-        onTouchStart={(e) => {
-          touchStartXRef.current = e.touches[0]?.clientX ?? null;
-        }}
-        onTouchEnd={(e) => {
-          const endX = e.changedTouches[0]?.clientX;
-          if (typeof endX === "number") handleSwipeTouchEnd(endX);
-        }}
-      >
+      <div className="w-full min-w-0 space-y-5 print-report-root">
         {/* Header + Export / Share Controls */}
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 flex-1">
@@ -632,6 +712,7 @@ export function ReportsClient({
           <div className="flex flex-wrap items-center gap-2 print:hidden">
             <Link
               href="/analytics"
+              prefetch={false}
               className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted"
             >
               <span>{t("nav.analytics")}</span>
@@ -676,6 +757,14 @@ export function ReportsClient({
             </button>
           </div>
         </div>
+
+        {exportProgress && (
+          <LazyHonestProgressBar
+            title={exportProgress.title}
+            steps={exportProgress.steps}
+            percent={exportProgress.percent}
+          />
+        )}
 
         {/* Period Tabs (Day | Week | Month) + Navigator + Global Filter Toggle */}
         <div className="card-soft-surface flex flex-col gap-3 rounded-2xl bg-card p-3 sm:p-4 print:hidden">
@@ -1048,38 +1137,17 @@ export function ReportsClient({
           </section>
         )}
 
-        {/* Mobile Quick Swipe Chart Switcher (non-overlapping single card indicator) */}
-        <div className="flex items-center justify-between gap-2 rounded-2xl border border-border bg-card px-3 py-2 sm:hidden print:hidden">
-          <span className="text-xs font-medium text-muted-foreground">
-            {t("reports.swipeHint")}
-          </span>
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              aria-label={t("reports.previousChart")}
-              onClick={() => setMobileChartIdx((i) => (i + 2) % 3)}
-              className="flex size-8 cursor-pointer items-center justify-center rounded-lg border border-border bg-background"
-            >
-              <ChevronLeft className="size-3.5" aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              aria-label={t("reports.nextChart")}
-              onClick={() => setMobileChartIdx((i) => (i + 1) % 3)}
-              className="flex size-8 cursor-pointer items-center justify-center rounded-lg border border-border bg-background"
-            >
-              <ChevronRight className="size-3.5" aria-hidden="true" />
-            </button>
-          </div>
-        </div>
-
         {/* KPI Summary Strip */}
         <section
+          key={`rep-kpi-${tab}-${filtersState.dateFrom}`}
           aria-label={t("analytics.kpiSummaryLabel")}
           data-testid="reports-kpi-strip"
           className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5"
         >
-          <div className="card-soft-surface min-w-0 rounded-[18px] bg-card p-4">
+          <div
+            style={{ "--stagger-index": 0 } as React.CSSProperties}
+            className="card-soft-surface mm-stagger min-w-0 rounded-[18px] bg-card p-4"
+          >
             <p className="text-xs font-medium text-muted-foreground">
               {t("analytics.incomeLabel")}
             </p>
@@ -1095,7 +1163,10 @@ export function ReportsClient({
             </p>
           </div>
 
-          <div className="card-soft-surface min-w-0 rounded-[18px] bg-card p-4">
+          <div
+            style={{ "--stagger-index": 1 } as React.CSSProperties}
+            className="card-soft-surface mm-stagger min-w-0 rounded-[18px] bg-card p-4"
+          >
             <p className="text-xs font-medium text-muted-foreground">
               {t("analytics.expenseLabel")}
             </p>
@@ -1111,7 +1182,10 @@ export function ReportsClient({
             </p>
           </div>
 
-          <div className="card-soft-surface min-w-0 rounded-[18px] bg-card p-4">
+          <div
+            style={{ "--stagger-index": 2 } as React.CSSProperties}
+            className="card-soft-surface mm-stagger min-w-0 rounded-[18px] bg-card p-4"
+          >
             <p className="text-xs font-medium text-muted-foreground">
               {t("analytics.balanceLabel")}
             </p>
@@ -1127,7 +1201,10 @@ export function ReportsClient({
             </p>
           </div>
 
-          <div className="card-soft-surface min-w-0 rounded-[18px] bg-card p-4">
+          <div
+            style={{ "--stagger-index": 3 } as React.CSSProperties}
+            className="card-soft-surface mm-stagger min-w-0 rounded-[18px] bg-card p-4"
+          >
             <p className="text-xs font-medium text-muted-foreground">
               {t("analytics.savingsRateLabel")}
             </p>
@@ -1138,7 +1215,10 @@ export function ReportsClient({
             </p>
           </div>
 
-          <div className="card-soft-surface min-w-0 rounded-[18px] bg-card p-4">
+          <div
+            style={{ "--stagger-index": 4 } as React.CSSProperties}
+            className="card-soft-surface mm-stagger min-w-0 rounded-[18px] bg-card p-4"
+          >
             <p className="text-xs font-medium text-muted-foreground">
               {t(`reports.comparison.${report.comparison.labelKey}`)}
             </p>
@@ -1179,793 +1259,43 @@ export function ReportsClient({
           </div>
         )}
 
-        {/* Main Charts & Reports Grid */}
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-12">
-          {/* Chart 1: Overview Cashflow Bars (Week & Month) or Day Timeline */}
-          {tab === "day" ? (
-            <div className="w-full min-w-0 md:col-span-1 lg:col-span-6">
-              <WidgetCard
-                title={t("reports.dayTimelineTitle")}
-                className="min-h-[320px]"
-              >
-                {isLoading ? (
-                  <WidgetSkeleton rows={4} />
-                ) : report.dayTimeline.length === 0 ? (
-                  <div className="flex flex-1 flex-col items-center justify-center rounded-2xl border border-dashed border-border bg-muted/30 p-6 text-center">
-                    <p className="text-xs text-muted-foreground">
-                      {t("analytics.dayTimelineEmpty")}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => setSheetOpen(true)}
-                      className="btn-brand-primary mt-3 min-h-10 cursor-pointer rounded-xl px-4 text-xs font-semibold"
-                    >
-                      {t("dashboard.addTransactionCta")}
-                    </button>
-                  </div>
-                ) : (
-                  <ul className="space-y-2">
-                    {report.dayTimeline.map((tx) => {
-                      const cat = tx.category_id
-                        ? categoryMap.get(tx.category_id)
-                        : undefined;
-                      return (
-                        <li
-                          key={tx.id}
-                          className="flex items-center justify-between gap-2 rounded-xl border border-border bg-background/60 px-3 py-2 text-xs"
-                        >
-                          <div className="flex min-w-0 items-center gap-2">
-                            <CategoryIcon
-                              name={cat?.icon ?? "circle-ellipsis"}
-                              className="size-4 shrink-0 text-primary"
-                            />
-                            <div className="min-w-0">
-                              <p className="truncate font-semibold text-foreground">
-                                {tx.item?.trim() ||
-                                  (cat
-                                    ? resolveCategoryLabel(cat, locale)
-                                    : t("categories.others"))}
-                              </p>
-                              <p className="text-[11px] text-muted-foreground">
-                                {cat
-                                  ? resolveCategoryLabel(cat, locale)
-                                  : t("categories.others")}
-                              </p>
-                            </div>
-                          </div>
-                          <span
-                            className={cn(
-                              "font-mono font-bold tabular-nums",
-                              tx.type === "income"
-                                ? "text-income"
-                                : tx.type === "expense"
-                                  ? "text-expense"
-                                  : "text-primary"
-                            )}
-                          >
-                            {tx.type === "income" ? "+" : "-"}
-                            {formatCurrency(String(tx.amount), {
-                              currency,
-                              numberFormat,
-                              locale,
-                            })}
-                          </span>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </WidgetCard>
-            </div>
-          ) : (
-            showOverview && (
-              <div
-                className={cn(
-                  "w-full min-w-0 md:col-span-1 lg:col-span-6",
-                  mobileChartIdx !== 0 ? "hidden sm:block" : "block"
-                )}
-              >
-                <WidgetCard
-                  title={t("reports.cashflowBarsTitle")}
-                  subtitle={t("reports.tapBarToDrillDown")}
-                  headerRight={
-                    <button
-                      type="button"
-                      onClick={() => toggleLegend("overview")}
-                      className="min-h-8 cursor-pointer rounded-lg border border-border bg-background px-2 text-[11px] font-medium text-muted-foreground"
-                    >
-                      {collapsedLegends["overview"]
-                        ? t("reports.showLegend")
-                        : t("reports.hideLegend")}
-                    </button>
-                  }
-                  className="min-h-[320px]"
-                >
-                  {isLoading ? (
-                    <WidgetSkeleton rows={4} />
-                  ) : (
-                    <div className="h-64 min-h-[256px] w-full min-w-0">
-                      <ResponsiveContainer
-                        width="100%"
-                        height={256}
-                        minWidth={0}
-                        initialDimension={{ width: 320, height: 256 }}
-                      >
-                        <BarChart
-                          data={report.series}
-                          margin={{ top: 10, right: 8, left: -12, bottom: 0 }}
-                        >
-                          <defs>
-                            <pattern
-                              id={`rep-exp-${uid}`}
-                              width="6"
-                              height="6"
-                              patternUnits="userSpaceOnUse"
-                              patternTransform="rotate(45)"
-                            >
-                              <rect width="6" height="6" fill="var(--chart-5)" />
-                              <line
-                                x1="0"
-                                y1="0"
-                                x2="0"
-                                y2="6"
-                                stroke="var(--card)"
-                                strokeOpacity="0.4"
-                                strokeWidth="2"
-                              />
-                            </pattern>
-                          </defs>
-                          <CartesianGrid
-                            stroke="var(--border)"
-                            strokeDasharray="3 3"
-                            vertical={false}
-                          />
-                          <XAxis
-                            dataKey="label"
-                            tick={{ fill: "var(--muted-foreground)", fontSize: 10 }}
-                            axisLine={false}
-                            tickLine={false}
-                          />
-                          <YAxis
-                            tick={{ fill: "var(--muted-foreground)", fontSize: 10 }}
-                            axisLine={false}
-                            tickLine={false}
-                          />
-                          <Tooltip
-                            content={({ active, payload }) => {
-                              if (!active || !payload?.length) return null;
-                              const pt = payload[0]
-                                ?.payload as StudioReportModel["series"][number];
-                              if (!pt) return null;
-                              return (
-                                <div className="rounded-xl border border-border bg-card px-3 py-2 text-xs shadow-md">
-                                  <p className="font-semibold text-foreground">
-                                    {pt.key}
-                                  </p>
-                                  <p className="text-income tabular-nums">
-                                    {t("analytics.incomeLabel")}:{" "}
-                                    {formatCurrency(pt.totalInDecimal, {
-                                      currency,
-                                      numberFormat,
-                                      locale,
-                                    })}
-                                  </p>
-                                  <p className="text-expense tabular-nums">
-                                    {t("analytics.expenseLabel")}:{" "}
-                                    {formatCurrency(pt.totalOutDecimal, {
-                                      currency,
-                                      numberFormat,
-                                      locale,
-                                    })}
-                                  </p>
-                                </div>
-                              );
-                            }}
-                          />
-                          <Bar
-                            dataKey="incomeNumber"
-                            name={t("analytics.incomeLabel")}
-                            fill="var(--chart-1)"
-                            radius={[4, 4, 0, 0]}
-                            className="cursor-pointer"
-                            onClick={(barData) => {
-                              const k = (barData as { key?: string })?.key;
-                              if (k) {
-                                openDrilldown(
-                                  `${t("reports.drilldownTitle")}: ${k}`,
-                                  k.length === 7 ? { monthKey: k } : { date: k }
-                                );
-                              }
-                            }}
-                          />
-                          <Bar
-                            dataKey="expenseNumber"
-                            name={t("analytics.expenseLabel")}
-                            fill={`url(#rep-exp-${uid})`}
-                            radius={[4, 4, 0, 0]}
-                            className="cursor-pointer"
-                            onClick={(barData) => {
-                              const k = (barData as { key?: string })?.key;
-                              if (k) {
-                                openDrilldown(
-                                  `${t("reports.drilldownTitle")}: ${k}`,
-                                  k.length === 7 ? { monthKey: k } : { date: k }
-                                );
-                              }
-                            }}
-                          />
-                        </BarChart>
-                      </ResponsiveContainer>
-                    </div>
-                  )}
-                  {!collapsedLegends["overview"] && (
-                    <div className="mt-2 flex flex-wrap gap-3 text-[11px] text-muted-foreground">
-                      <span className="inline-flex items-center gap-1.5">
-                        <span className="size-2.5 rounded-full bg-[var(--chart-1)]" />
-                        {t("analytics.incomeLabel")}
-                      </span>
-                      <span className="inline-flex items-center gap-1.5">
-                        <span className="size-2.5 rounded-full bg-[var(--chart-5)]" />
-                        {t("analytics.expenseLabel")}
-                      </span>
-                    </div>
-                  )}
-                </WidgetCard>
-              </div>
-            )
-          )}
-
-          {/* Chart 2: Category Breakdown Donut */}
-          {showCategoryBreakdown && (
-            <div
-              className={cn(
-                "w-full min-w-0 md:col-span-1 lg:col-span-6",
-                mobileChartIdx !== 1 && tab !== "day" ? "hidden sm:block" : "block"
-              )}
-            >
-              <WidgetCard
-                title={t("analytics.categoryBreakdownTitle")}
-                subtitle={t("reports.tapSliceToDrillDown")}
-                headerRight={
-                  <button
-                    type="button"
-                    onClick={() => toggleLegend("category")}
-                    className="min-h-8 cursor-pointer rounded-lg border border-border bg-background px-2 text-[11px] font-medium text-muted-foreground"
-                  >
-                    {collapsedLegends["category"]
-                      ? t("reports.showLegend")
-                      : t("reports.hideLegend")}
-                  </button>
-                }
-                className="min-h-[320px]"
-              >
-                {isLoading ? (
-                  <WidgetSkeleton rows={4} />
-                ) : topCategories.length === 0 ? (
-                  <div className="flex flex-1 items-center justify-center rounded-2xl border border-dashed border-border bg-muted/30 p-6 text-xs text-muted-foreground">
-                    {t("reports.noExpensesInPeriod")}
-                  </div>
-                ) : (
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-                    <div className="h-52 w-full min-w-0 sm:w-52 shrink-0">
-                      <ResponsiveContainer
-                        width="100%"
-                        height={208}
-                        minWidth={0}
-                        initialDimension={{ width: 208, height: 208 }}
-                      >
-                        <PieChart>
-                          <Pie
-                            data={topCategories}
-                            dataKey="valueNumber"
-                            nameKey="label"
-                            innerRadius={46}
-                            outerRadius={78}
-                            paddingAngle={2}
-                          >
-                            {topCategories.map((entry, idx) => (
-                              <Cell
-                                key={entry.categoryId}
-                                fill={CHART_COLORS[idx % CHART_COLORS.length]}
-                                className="cursor-pointer"
-                                onClick={() =>
-                                  openDrilldown(entry.label, {
-                                    categoryId:
-                                      entry.categoryId === "uncategorized"
-                                        ? null
-                                        : entry.categoryId,
-                                  })
-                                }
-                              />
-                            ))}
-                          </Pie>
-                          <Tooltip
-                            formatter={(val) =>
-                              formatCurrency(String(val ?? 0), {
-                                currency,
-                                numberFormat,
-                                locale,
-                              })
-                            }
-                          />
-                        </PieChart>
-                      </ResponsiveContainer>
-                    </div>
-
-                    {!collapsedLegends["category"] && (
-                      <ul className="min-w-0 flex-1 space-y-1.5 text-xs">
-                        {topCategories.map((cat, idx) => (
-                          <li key={cat.categoryId}>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                openDrilldown(cat.label, {
-                                  categoryId:
-                                    cat.categoryId === "uncategorized"
-                                      ? null
-                                      : cat.categoryId,
-                                })
-                              }
-                              className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2 py-1 text-left hover:bg-muted/60"
-                            >
-                              <span className="flex min-w-0 items-center gap-2">
-                                <span
-                                  className="size-2.5 shrink-0 rounded-full"
-                                  style={{
-                                    backgroundColor:
-                                      CHART_COLORS[idx % CHART_COLORS.length],
-                                  }}
-                                />
-                                <span className="truncate font-medium text-foreground">
-                                  {cat.label}
-                                </span>
-                              </span>
-                              <span className="shrink-0 font-mono font-semibold tabular-nums text-foreground">
-                                {formatCurrency(cat.amountDecimal, {
-                                  currency,
-                                  numberFormat,
-                                  locale,
-                                })}{" "}
-                                ({cat.percentage}%)
-                              </span>
-                            </button>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </div>
-                )}
-              </WidgetCard>
-            </div>
-          )}
-
-          {/* Month Tab: Cumulative Spend vs Budget Line */}
-          {tab === "month" && showBudgetPace && (
-            <div
-              className={cn(
-                "w-full min-w-0 md:col-span-1 lg:col-span-6",
-                mobileChartIdx !== 2 ? "hidden sm:block" : "block"
-              )}
-            >
-              <WidgetCard
-                title={t("reports.cumulativeBudgetTitle")}
-                className="min-h-[320px]"
-              >
-                {isLoading ? (
-                  <WidgetSkeleton rows={4} />
-                ) : (
-                  <div className="h-64 min-h-[256px] w-full min-w-0">
-                    <ResponsiveContainer
-                      width="100%"
-                      height={256}
-                      minWidth={0}
-                      initialDimension={{ width: 320, height: 256 }}
-                    >
-                      <ComposedChart
-                        data={report.cumulativeBudgetSeries}
-                        margin={{ top: 10, right: 8, left: -12, bottom: 0 }}
-                      >
-                        <CartesianGrid
-                          stroke="var(--border)"
-                          strokeDasharray="3 3"
-                          vertical={false}
-                        />
-                        <XAxis
-                          dataKey="label"
-                          tick={{ fill: "var(--muted-foreground)", fontSize: 10 }}
-                          axisLine={false}
-                          tickLine={false}
-                        />
-                        <YAxis
-                          tick={{ fill: "var(--muted-foreground)", fontSize: 10 }}
-                          axisLine={false}
-                          tickLine={false}
-                        />
-                        <Tooltip
-                          formatter={(val) =>
-                            formatCurrency(String(val ?? 0), {
-                              currency,
-                              numberFormat,
-                              locale,
-                            })
-                          }
-                        />
-                        {report.cumulativeBudgetSeries[0]?.budgetLineNumber !==
-                          null && (
-                          <ReferenceLine
-                            y={report.cumulativeBudgetSeries[0]?.budgetLineNumber ?? 0}
-                            stroke="var(--expense)"
-                            strokeDasharray="4 4"
-                            label={{
-                              value: t("decisions.budgetTitle"),
-                              fill: "var(--expense)",
-                              fontSize: 10,
-                            }}
-                          />
-                        )}
-                        <Line
-                          type="monotone"
-                          dataKey="cumulativeSpendNumber"
-                          name={t("reports.cumulativeSpendLabel")}
-                          stroke="var(--chart-1)"
-                          strokeWidth={2.5}
-                          dot={false}
-                        />
-                      </ComposedChart>
-                    </ResponsiveContainer>
-                  </div>
-                )}
-              </WidgetCard>
-            </div>
-          )}
-
-          {/* Month Tab: 6-Month Trend */}
-          {tab === "month" && showTrend6m && (
-            <div className="w-full min-w-0 md:col-span-1 lg:col-span-6">
-              <WidgetCard
-                title={t("analytics.sixMonthTrendTitle")}
-                className="min-h-[320px]"
-              >
-                {isLoading ? (
-                  <WidgetSkeleton rows={4} />
-                ) : (
-                  <div className="h-64 min-h-[256px] w-full min-w-0">
-                    <ResponsiveContainer
-                      width="100%"
-                      height={256}
-                      minWidth={0}
-                      initialDimension={{ width: 320, height: 256 }}
-                    >
-                      <ComposedChart
-                        data={report.sixMonthTrend}
-                        margin={{ top: 10, right: 8, left: -12, bottom: 0 }}
-                      >
-                        <CartesianGrid
-                          stroke="var(--border)"
-                          strokeDasharray="3 3"
-                          vertical={false}
-                        />
-                        <XAxis
-                          dataKey="label"
-                          tick={{ fill: "var(--muted-foreground)", fontSize: 10 }}
-                          axisLine={false}
-                          tickLine={false}
-                        />
-                        <YAxis
-                          tick={{ fill: "var(--muted-foreground)", fontSize: 10 }}
-                          axisLine={false}
-                          tickLine={false}
-                        />
-                        <Tooltip
-                          formatter={(val) =>
-                            formatCurrency(String(val ?? 0), {
-                              currency,
-                              numberFormat,
-                              locale,
-                            })
-                          }
-                        />
-                        <Bar
-                          dataKey="incomeNumber"
-                          name={t("analytics.incomeLabel")}
-                          fill="var(--chart-1)"
-                          radius={[4, 4, 0, 0]}
-                        />
-                        <Bar
-                          dataKey="expenseNumber"
-                          name={t("analytics.expenseLabel")}
-                          fill="var(--chart-5)"
-                          radius={[4, 4, 0, 0]}
-                        />
-                        <Line
-                          type="monotone"
-                          dataKey="valueNumber"
-                          name={t("analytics.balanceLabel")}
-                          stroke="var(--chart-2)"
-                          strokeWidth={2.5}
-                          dot={{ r: 3 }}
-                        />
-                      </ComposedChart>
-                    </ResponsiveContainer>
-                  </div>
-                )}
-              </WidgetCard>
-            </div>
-          )}
-
-          {/* Extra Chart: Weekday Spend Pattern */}
-          {showWeekday && (
-            <div className="w-full min-w-0 md:col-span-1 lg:col-span-6">
-              <WidgetCard
-                title={t("reports.weekdayPatternTitle")}
-                className="min-h-[300px]"
-              >
-                <div className="h-56 min-h-[224px] w-full min-w-0">
-                  <ResponsiveContainer
-                    width="100%"
-                    height={224}
-                    minWidth={0}
-                    initialDimension={{ width: 320, height: 224 }}
-                  >
-                    <BarChart
-                      data={report.weekdayPattern}
-                      margin={{ top: 10, right: 8, left: -12, bottom: 0 }}
-                    >
-                      <CartesianGrid
-                        stroke="var(--border)"
-                        strokeDasharray="3 3"
-                        vertical={false}
-                      />
-                      <XAxis
-                        dataKey="label"
-                        tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
-                        axisLine={false}
-                        tickLine={false}
-                      />
-                      <YAxis
-                        tick={{ fill: "var(--muted-foreground)", fontSize: 10 }}
-                        axisLine={false}
-                        tickLine={false}
-                      />
-                      <Tooltip
-                        formatter={(val) =>
-                          formatCurrency(String(val ?? 0), {
-                            currency,
-                            numberFormat,
-                            locale,
-                          })
-                        }
-                      />
-                      <Bar
-                        dataKey="expenseNumber"
-                        name={t("analytics.expenseLabel")}
-                        fill="var(--chart-3)"
-                        radius={[6, 6, 0, 0]}
-                      />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </WidgetCard>
-            </div>
-          )}
-
-          {/* Needs vs Wants Split */}
-          {showNeedsWants && (
-            <div className="w-full min-w-0 md:col-span-1 lg:col-span-6">
-              <NeedsWantsCard
-                loading={isLoading}
-                error={workspace.error && transactions.length === 0}
-                split={report.needsWantsSplit}
-                currency={currency}
-                numberFormat={numberFormat}
-                locale={locale}
-                onRetry={() => void workspace.reload()}
-                onAddTransaction={() => setSheetOpen(true)}
-              />
-            </div>
-          )}
-
-          {/* Top 5 (Day) / Top 10 (Week/Month) Expenses */}
-          {showTopExpenses && (
-            <div className="w-full min-w-0 md:col-span-1 lg:col-span-6">
-              <WidgetCard
-                title={
-                  tab === "day"
-                    ? t("reports.top5ExpensesTitle")
-                    : t("reports.top10ExpensesTitle")
-                }
-                className="min-h-[300px]"
-              >
-                {report.topExpenses.length === 0 ? (
-                  <p className="py-6 text-center text-xs text-muted-foreground">
-                    {t("reports.noExpensesInPeriod")}
-                  </p>
-                ) : (
-                  <ul className="space-y-2">
-                    {(tab === "day"
-                      ? report.topExpenses.slice(0, 5)
-                      : report.topExpenses
-                    ).map((exp, idx) => (
-                      <li
-                        key={exp.id}
-                        className="flex items-center justify-between gap-2 rounded-xl border border-border bg-background/60 px-3 py-2 text-xs"
-                      >
-                        <div className="flex min-w-0 items-center gap-2">
-                          <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-muted font-mono text-[10px] font-bold">
-                            {idx + 1}
-                          </span>
-                          <div className="min-w-0">
-                            <p className="truncate font-semibold text-foreground">
-                              {exp.item?.trim() || exp.categoryLabel}
-                            </p>
-                            <p className="text-[11px] text-muted-foreground">
-                              {exp.txDate} · {exp.categoryLabel}
-                            </p>
-                          </div>
-                        </div>
-                        <span className="shrink-0 font-mono font-bold text-expense tabular-nums">
-                          {formatCurrency(exp.amountDecimal, {
-                            currency,
-                            numberFormat,
-                            locale,
-                          })}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </WidgetCard>
-            </div>
-          )}
-
-          {/* Month Tab Goal Progress */}
-          {tab === "month" && report.goalSummaries.length > 0 && (
-            <div className="w-full min-w-0 md:col-span-1 lg:col-span-6">
-              <WidgetCard
-                title={t("reports.goalProgressTitle")}
-                className="min-h-[300px]"
-              >
-                <ul className="space-y-3">
-                  {report.goalSummaries.slice(0, 5).map((g) => (
-                    <li key={g.goal.id} className="space-y-1">
-                      <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className="inline-flex items-center gap-1.5 font-semibold text-foreground">
-                          <Target
-                            className="size-3.5 text-primary"
-                            aria-hidden="true"
-                          />
-                          <span className="truncate">{g.goal.name}</span>
-                        </span>
-                        <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                          {g.progressPct}%
-                        </span>
-                      </div>
-                      <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
-                        <div
-                          className="h-full rounded-full bg-primary transition-all"
-                          style={{ width: `${Math.min(100, g.progressPct)}%` }}
-                        />
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              </WidgetCard>
-            </div>
-          )}
-
-          {/* Pivot Table: Categories (rows) x Months (columns), scrolling horizontally inside its card */}
-          {showPivot && (
-            <div className="w-full min-w-0 md:col-span-2 lg:col-span-12">
-              <WidgetCard
-                title={t("reports.pivotTableTitle")}
-                subtitle={t("reports.pivotTableSubtitle")}
-                className="min-h-[280px] overflow-hidden"
-              >
-                <div
-                  data-testid="reports-pivot-scroll"
-                  className="w-full max-w-full overflow-x-auto pb-1"
-                >
-                  <table
-                    data-testid="reports-pivot-table"
-                    className="w-full min-w-[540px] border-collapse text-left text-xs"
-                  >
-                    <thead>
-                      <tr className="border-b border-border text-[11px] font-semibold text-muted-foreground">
-                        <th className="py-2 pr-3">{t("add.categoryLabel")}</th>
-                        {report.pivotMonths.map((mk) => (
-                          <th
-                            key={mk}
-                            className="whitespace-nowrap px-2 py-2 text-right"
-                          >
-                            {mk}
-                          </th>
-                        ))}
-                        <th className="whitespace-nowrap py-2 pl-3 text-right">
-                          {t("reports.pivotTotalColumn")}
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-border/60">
-                      {report.pivotRows.length === 0 ? (
-                        <tr>
-                          <td
-                            colSpan={report.pivotMonths.length + 2}
-                            className="py-6 text-center text-muted-foreground"
-                          >
-                            {t("reports.noExpensesInPeriod")}
-                          </td>
-                        </tr>
-                      ) : (
-                        <>
-                          {report.pivotRows.map((row) => (
-                            <tr key={row.categoryId ?? "uncat"}>
-                              <td className="whitespace-nowrap py-2 pr-3 font-medium text-foreground">
-                                {row.label}
-                              </td>
-                              {report.pivotMonths.map((mk) => (
-                                <td
-                                  key={mk}
-                                  className="whitespace-nowrap px-2 py-2 text-right font-mono tabular-nums"
-                                >
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      openDrilldown(`${row.label} (${mk})`, {
-                                        monthKey: mk,
-                                        categoryId: row.categoryId,
-                                      })
-                                    }
-                                    className="cursor-pointer hover:text-primary hover:underline"
-                                  >
-                                    {formatCurrency(row.monthTotalsDecimal[mk] ?? "0", {
-                                      currency,
-                                      numberFormat,
-                                      locale,
-                                    })}
-                                  </button>
-                                </td>
-                              ))}
-                              <td className="whitespace-nowrap py-2 pl-3 text-right font-mono font-bold tabular-nums text-foreground">
-                                {formatCurrency(row.totalDecimal, {
-                                  currency,
-                                  numberFormat,
-                                  locale,
-                                })}
-                              </td>
-                            </tr>
-                          ))}
-                          <tr className="border-t-2 border-border bg-muted/40 font-bold">
-                            <td className="whitespace-nowrap py-2.5 pr-3 text-foreground">
-                              {t("reports.pivotTotalColumn")}
-                            </td>
-                            {report.pivotMonths.map((mk) => (
-                              <td
-                                key={mk}
-                                className="whitespace-nowrap px-2 py-2.5 text-right font-mono tabular-nums text-foreground"
-                              >
-                                {formatCurrency(
-                                  report.pivotColumnTotalsDecimal[mk] ?? "0",
-                                  { currency, numberFormat, locale }
-                                )}
-                              </td>
-                            ))}
-                            <td className="whitespace-nowrap py-2.5 pl-3 text-right font-mono tabular-nums text-primary">
-                              {formatCurrency(report.pivotGrandTotalDecimal, {
-                                currency,
-                                numberFormat,
-                                locale,
-                              })}
-                            </td>
-                          </tr>
-                        </>
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </WidgetCard>
-            </div>
-          )}
-        </div>
+        {/* Lazy-loaded Recharts Charts + Detail Grid (deferred until interaction/idle on mobile) */}
+        <ChartViewportGate minHeight={360} deferUntilActive>
+          <LazyReportsCharts
+            tab={tab}
+            report={report}
+            topCategories={topCategories}
+            isLoading={isLoading}
+            hasError={workspace.error && transactions.length === 0}
+            currency={currency}
+            numberFormat={numberFormat}
+            locale={locale}
+            visibility={{
+              showOverview,
+              showCategoryBreakdown,
+              showBudgetPace,
+              showTrend6m,
+              showWeekday,
+              showNeedsWants,
+            }}
+            onRetry={() => void workspace.reload()}
+            onAddTransaction={() => openQuickAddSheet()}
+            onOpenDrilldown={openDrilldown}
+          />
+          <LazyReportsDetailGrid
+            tab={tab}
+            report={report}
+            categoryMap={categoryMap}
+            isLoading={isLoading}
+            currency={currency}
+            numberFormat={numberFormat}
+            locale={locale}
+            showTopExpenses={showTopExpenses}
+            showPivot={showPivot}
+            onAddTransaction={() => openQuickAddSheet()}
+            onOpenDrilldown={openDrilldown}
+          />
+        </ChartViewportGate>
       </div>
 
       {/* Drill-down Matching Transactions Modal */}
@@ -2049,6 +1379,7 @@ export function ReportsClient({
             <div className="mt-4 flex items-center justify-end gap-2 border-t border-border pt-3">
               <Link
                 href={drilldown.historyHref}
+                prefetch={false}
                 onClick={() => setDrilldown(null)}
                 className="btn-brand-primary inline-flex min-h-10 items-center gap-1.5 rounded-xl px-4 text-xs font-semibold"
               >
@@ -2060,32 +1391,36 @@ export function ReportsClient({
         </div>
       )}
 
-      <FloatingAddButton onClick={() => setSheetOpen(true)} />
-      <LazyQuickAddSheet
-        open={sheetOpen}
-        onClose={() => setSheetOpen(false)}
-        userId={userId}
-        settings={effectiveSettings}
-        categories={categories}
-        shortcuts={shortcuts}
-        transactions={transactions}
-        hasHousehold={hasHousehold}
-        onTransactionSaved={(saved) => {
-          workspace.setTransactions((prev) => [
-            saved,
-            ...prev.filter((r) => r.id !== saved.id),
-          ]);
-          invalidateReportCache(userId);
-        }}
-        onTransactionRemoved={(id) => {
-          workspace.setTransactions((prev) => prev.filter((r) => r.id !== id));
-          invalidateReportCache(userId);
-        }}
-        onShortcutCreated={(sc) => workspace.setShortcuts((prev) => [...prev, sc])}
-        onShortcutDeleted={(id) =>
-          workspace.setShortcuts((prev) => prev.filter((s) => s.id !== id))
-        }
-      />
+      <FloatingAddButton open={sheetOpen} onClick={openQuickAddSheet} />
+      {sheetMounted && (
+        <LazyQuickAddSheet
+          open={sheetOpen}
+          onClose={() => setSheetOpen(false)}
+          originRect={sheetOriginRect}
+          triggerRef={sheetTriggerRef}
+          userId={userId}
+          settings={effectiveSettings}
+          categories={categories}
+          shortcuts={shortcuts}
+          transactions={transactions}
+          hasHousehold={hasHousehold}
+          onTransactionSaved={(saved) => {
+            workspace.setTransactions((prev) => [
+              saved,
+              ...prev.filter((r) => r.id !== saved.id),
+            ]);
+            invalidateReportCache(userId);
+          }}
+          onTransactionRemoved={(id) => {
+            workspace.setTransactions((prev) => prev.filter((r) => r.id !== id));
+            invalidateReportCache(userId);
+          }}
+          onShortcutCreated={(sc) => workspace.setShortcuts((prev) => [...prev, sc])}
+          onShortcutDeleted={(id) =>
+            workspace.setShortcuts((prev) => prev.filter((s) => s.id !== id))
+          }
+        />
+      )}
     </AppShell>
   );
 }

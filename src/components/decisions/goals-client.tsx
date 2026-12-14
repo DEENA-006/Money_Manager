@@ -37,6 +37,12 @@ import { useWorkspaceData } from "@/lib/offline/use-workspace-data";
 import { useI18n } from "@/components/providers/i18n-provider";
 import { AppShell } from "@/components/layout/app-shell";
 import { WidgetCard } from "@/components/dashboard/shared-card-chrome";
+import { LazyMilestoneCelebration } from "@/components/motion/lazy-celebration";
+import {
+  claimNextUncelebratedMilestone,
+  evaluateGoalReachedMilestone,
+  type MilestoneEvent,
+} from "@/lib/motion";
 import { cn } from "@/lib/utils";
 
 const GOAL_SUGGESTIONS: readonly GoalTypeSuggestion[] = [
@@ -115,6 +121,21 @@ export function GoalsClient({
   const [splitPcts, setSplitPcts] = React.useState<Record<string, number>>({});
   const [applyingSplit, setApplyingSplit] = React.useState(false);
   const [splitMessage, setSplitMessage] = React.useState<string | null>(null);
+  const [activeCelebration, setActiveCelebration] =
+    React.useState<MilestoneEvent | null>(null);
+
+  React.useEffect(() => {
+    if (workspace.loading || activeGoals.length === 0 || activeCelebration) return;
+    const candidate = evaluateGoalReachedMilestone(activeGoals, currency);
+    if (!candidate) return;
+    const timer = window.setTimeout(() => {
+      const next = claimNextUncelebratedMilestone(userId, [candidate]);
+      if (next) {
+        setActiveCelebration(next);
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [workspace.loading, activeGoals, currency, userId, activeCelebration]);
 
   const effectiveSplitPcts = React.useMemo(() => {
     const next: Record<string, number> = {};
@@ -370,6 +391,13 @@ export function GoalsClient({
             {t("decisions.goalsSubtitle")}
           </p>
         </div>
+
+        {activeCelebration && (
+          <LazyMilestoneCelebration
+            milestone={activeCelebration}
+            onDismiss={() => setActiveCelebration(null)}
+          />
+        )}
 
         {/* Emergency Fund Meter */}
         <WidgetCard

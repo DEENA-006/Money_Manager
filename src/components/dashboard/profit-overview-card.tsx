@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import dynamic from "next/dynamic";
 import type { AppLocale } from "@/config/app";
 import { formatCurrency, type NumberFormatMode } from "@/lib/format/currency";
 import type {
@@ -9,6 +8,9 @@ import type {
   MonthOverMonthChange,
 } from "@/lib/dashboard/aggregations";
 import { useI18n } from "@/components/providers/i18n-provider";
+import { useChangedHighlight } from "@/lib/motion";
+import { RollingCurrency } from "@/components/motion/rolling-number";
+import { ChartViewportGate } from "@/components/charts/chart-viewport-gate";
 import {
   FullWidthFooterLink,
   TrendBadge,
@@ -17,21 +19,30 @@ import {
   WidgetSkeleton,
 } from "@/components/dashboard/shared-card-chrome";
 
-const LazyProfitOverviewChart = dynamic(
-  () =>
-    import("@/components/charts/dashboard-recharts").then(
-      (mod) => mod.ProfitOverviewChart
-    ),
-  {
-    ssr: false,
-    loading: () => (
-      <div
-        aria-hidden="true"
-        className="h-[164px] w-full rounded-2xl bg-muted/45 motion-safe:animate-pulse"
-      />
-    ),
-  }
+const ProfitOverviewChartLazy = React.lazy(() =>
+  import("@/components/charts/dashboard-recharts").then((mod) => ({
+    default: mod.ProfitOverviewChart,
+  }))
 );
+
+const PROFIT_OVERVIEW_FALLBACK = (
+  <div
+    aria-hidden="true"
+    className="h-[164px] w-full rounded-2xl bg-muted/45 motion-safe:animate-pulse"
+  />
+);
+
+function LazyProfitOverviewChart(
+  props: React.ComponentProps<
+    typeof import("@/components/charts/dashboard-recharts").ProfitOverviewChart
+  >
+) {
+  return (
+    <React.Suspense fallback={PROFIT_OVERVIEW_FALLBACK}>
+      <ProfitOverviewChartLazy {...props} />
+    </React.Suspense>
+  );
+}
 
 interface ProfitOverviewCardProps {
   loading: boolean;
@@ -65,9 +76,16 @@ export function ProfitOverviewCard({
   comparisonLabelOverride,
 }: ProfitOverviewCardProps) {
   const { t } = useI18n();
+  const highlighted = useChangedHighlight(
+    `${thisMonthNetDecimal}:${series.length}`,
+    !loading && !error
+  );
 
   return (
-    <WidgetCard title={titleOverride ?? t("dashboard.profitOverviewTitle")}>
+    <WidgetCard
+      title={titleOverride ?? t("dashboard.profitOverviewTitle")}
+      highlighted={highlighted}
+    >
       {loading ? (
         <WidgetSkeleton rows={3} />
       ) : error ? (
@@ -101,11 +119,13 @@ export function ProfitOverviewCard({
           <div>
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <p className="font-display text-2xl font-bold tracking-tight text-foreground tabular-nums">
-                {formatCurrency(thisMonthNetDecimal, {
-                  currency,
-                  numberFormat,
-                  locale,
-                })}
+                <RollingCurrency
+                  value={thisMonthNetDecimal}
+                  currency={currency}
+                  numberFormat={numberFormat}
+                  locale={locale}
+                  ready={!loading && !error}
+                />
               </p>
               <div className="flex items-center gap-1.5">
                 <TrendBadge
@@ -125,12 +145,18 @@ export function ProfitOverviewCard({
               aria-label={t("dashboard.chartSummaryProfit")}
               className="mt-3 h-[164px] w-full min-w-0"
             >
-              <LazyProfitOverviewChart
-                series={series}
-                currency={currency}
-                numberFormat={numberFormat}
-                locale={locale}
-              />
+              <ChartViewportGate
+                minHeight={164}
+                deferUntilActive
+                className="h-[164px] w-full min-w-0"
+              >
+                <LazyProfitOverviewChart
+                  series={series}
+                  currency={currency}
+                  numberFormat={numberFormat}
+                  locale={locale}
+                />
+              </ChartViewportGate>
 
               <table className="sr-only">
                 <caption>{t("dashboard.chartSummaryProfit")}</caption>

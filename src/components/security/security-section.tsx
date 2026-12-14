@@ -27,6 +27,9 @@ import { base64UrlToUint8Array, uint8ArrayToBase64Url } from "@/lib/security/bas
 import { useWorkspaceData } from "@/lib/offline/use-workspace-data";
 import { useI18n } from "@/components/providers/i18n-provider";
 import { WidgetError } from "@/components/dashboard/shared-card-chrome";
+import { LazyHonestProgressBar } from "@/components/motion/lazy-celebration";
+import type { ProgressStepItem } from "@/components/motion/honest-progress";
+import { useMotion } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 
 interface SecurityCredentialRow {
@@ -57,6 +60,7 @@ export function SecuritySection({
   variant?: "section" | "page";
 }) {
   const { t } = useI18n();
+  const { isOff, isReduced } = useMotion();
   const settings = workspace.settings;
   const currency = settings?.currency ?? "INR";
 
@@ -98,6 +102,34 @@ export function SecuritySection({
   const [deleteDone, setDeleteDone] = React.useState(false);
   const [statusError, setStatusError] = React.useState(false);
   const [reloadNonce, setReloadNonce] = React.useState(0);
+  const [pinShaking, setPinShaking] = React.useState(false);
+  const pinShakeTimerRef = React.useRef<number | null>(null);
+  const [backupProgress, setBackupProgress] = React.useState<{
+    title: string;
+    steps: ProgressStepItem[];
+    percent: number;
+  } | null>(null);
+
+  React.useEffect(
+    () => () => {
+      if (pinShakeTimerRef.current !== null) {
+        window.clearTimeout(pinShakeTimerRef.current);
+      }
+    },
+    []
+  );
+
+  const triggerPinShake = React.useCallback(() => {
+    if (isOff) return;
+    setPinShaking(false);
+    window.requestAnimationFrame(() => {
+      setPinShaking(true);
+      if (pinShakeTimerRef.current !== null) {
+        window.clearTimeout(pinShakeTimerRef.current);
+      }
+      pinShakeTimerRef.current = window.setTimeout(() => setPinShaking(false), 340);
+    });
+  }, [isOff]);
 
   const webAuthnSupported = React.useSyncExternalStore(
     React.useCallback(() => () => {}, []),
@@ -162,10 +194,12 @@ export function SecuritySection({
 
     if (!/^\d{4,8}$/.test(newPin.trim())) {
       setSecurityErr(t("security.invalidPinFormat"));
+      triggerPinShake();
       return;
     }
     if (newPin.trim() !== confirmPin.trim()) {
       setSecurityErr(t("security.pinMismatchError"));
+      triggerPinShake();
       return;
     }
 
@@ -183,6 +217,7 @@ export function SecuritySection({
       });
       if (!res.ok) {
         setSecurityErr(t("security.pinSaveError"));
+        triggerPinShake();
         return;
       }
       setPinSet(true);
@@ -361,9 +396,29 @@ export function SecuritySection({
 
   const handleSaveCloudSnapshot = async () => {
     setBusy(true);
+    setBackupProgress({
+      title: t("motion.progressTitle"),
+      percent: 45,
+      steps: [
+        { id: "prep", label: t("motion.stepPreparingBackup"), status: "active" },
+        { id: "totals", label: t("motion.stepCalculatingTotals"), status: "pending" },
+      ],
+    });
     try {
       const res = await fetch("/api/backup/cloud", { method: "POST" });
       if (res.ok) {
+        setBackupProgress({
+          title: t("motion.progressTitle"),
+          percent: 85,
+          steps: [
+            { id: "prep", label: t("motion.stepPreparingBackup"), status: "done" },
+            {
+              id: "totals",
+              label: t("motion.stepCalculatingTotals"),
+              status: "active",
+            },
+          ],
+        });
         const listRes = await fetch("/api/backup/cloud", { cache: "no-store" });
         if (listRes.ok) {
           const data = (await listRes.json()) as { backups: CloudBackupRow[] };
@@ -371,6 +426,7 @@ export function SecuritySection({
         }
       }
     } finally {
+      setBackupProgress(null);
       setBusy(false);
     }
   };
@@ -392,12 +448,28 @@ export function SecuritySection({
     if (!file) return;
     setRestoreErr(null);
     setRestoreMsg(null);
+    setBackupProgress({
+      title: t("motion.progressTitle"),
+      percent: 30,
+      steps: [
+        { id: "read", label: t("motion.stepReadingFile"), status: "active" },
+        { id: "dup", label: t("motion.stepCheckingDuplicates"), status: "pending" },
+      ],
+    });
     try {
       const buf = await file.arrayBuffer();
       const parsed = await parseWorkspaceBackupFile({
         fileName: file.name,
         buffer: buf,
         defaultCurrency: currency,
+      });
+      setBackupProgress({
+        title: t("motion.progressTitle"),
+        percent: 80,
+        steps: [
+          { id: "read", label: t("motion.stepReadingFile"), status: "done" },
+          { id: "dup", label: t("motion.stepCheckingDuplicates"), status: "active" },
+        ],
       });
       const preview = prepareBackupRestorePreview({
         backup: parsed,
@@ -416,6 +488,8 @@ export function SecuritySection({
       setRestorePayload(null);
       setRestorePreview(null);
       setRestoreErr(t("security.backupInvalidFileError"));
+    } finally {
+      setBackupProgress(null);
     }
   };
 
@@ -424,6 +498,14 @@ export function SecuritySection({
     setBusy(true);
     setRestoreErr(null);
     setRestoreMsg(null);
+    setBackupProgress({
+      title: t("motion.progressTitle"),
+      percent: 40,
+      steps: [
+        { id: "restore", label: t("motion.stepRestoringBackup"), status: "active" },
+        { id: "totals", label: t("motion.stepCalculatingTotals"), status: "pending" },
+      ],
+    });
     try {
       const res = await fetch("/api/backup/restore", {
         method: "POST",
@@ -434,6 +516,14 @@ export function SecuritySection({
         setRestoreErr(t("security.restoreFailedError"));
         return;
       }
+      setBackupProgress({
+        title: t("motion.progressTitle"),
+        percent: 85,
+        steps: [
+          { id: "restore", label: t("motion.stepRestoringBackup"), status: "done" },
+          { id: "totals", label: t("motion.stepCalculatingTotals"), status: "active" },
+        ],
+      });
       const data = (await res.json()) as {
         added: {
           transactions: number;
@@ -453,6 +543,7 @@ export function SecuritySection({
       setRestorePreview(null);
       await workspace.reload();
     } finally {
+      setBackupProgress(null);
       setBusy(false);
     }
   };
@@ -594,7 +685,13 @@ export function SecuritySection({
           </p>
         )}
 
-        <form onSubmit={handleSavePin} className="grid min-w-0 gap-3 sm:grid-cols-3">
+        <form
+          onSubmit={handleSavePin}
+          className={cn(
+            "grid min-w-0 gap-3 rounded-xl sm:grid-cols-3",
+            pinShaking && (isReduced ? "mm-error-cue" : "mm-shake")
+          )}
+        >
           {pinSet && !reauthEligible && (
             <div className="min-w-0 sm:col-span-3">
               <label htmlFor="sec-cur-pin" className="mb-1 block text-xs font-medium">
@@ -781,6 +878,15 @@ export function SecuritySection({
           </div>
           <HardDriveDownload className="size-4 text-primary" aria-hidden="true" />
         </div>
+
+        {backupProgress && (
+          <LazyHonestProgressBar
+            title={backupProgress.title}
+            steps={backupProgress.steps}
+            percent={backupProgress.percent}
+            compact
+          />
+        )}
 
         <div className="flex flex-wrap gap-2">
           <a

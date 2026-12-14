@@ -76,6 +76,7 @@
   --motion-slow: 360ms;
   --motion-ease-standard: cubic-bezier(0.2, 0, 0, 1);
   --motion-ease-emphasized: cubic-bezier(0.22, 1, 0.36, 1);
+  --motion-spring-pop: cubic-bezier(0.34, 1.45, 0.64, 1);
 }
 
 .dark,
@@ -474,6 +475,199 @@ body {
   animation: mm-overlay-in var(--motion-base) var(--motion-ease-emphasized) both;
 }
 
+@keyframes mm-origin-in {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes mm-origin-out {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+}
+
+.mm-origin-menu {
+  transform-origin: var(--origin-x, top) var(--origin-y, right);
+  animation: mm-origin-in var(--motion-fast) var(--motion-ease-emphasized) both;
+}
+
+.mm-origin-menu[data-closing="true"] {
+  animation: mm-origin-out var(--motion-fast) var(--motion-ease-standard) both;
+}
+
+@keyframes mm-sheet-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.86) translateY(14px);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.01) translateY(-1px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes mm-sheet-out {
+  from {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.86) translateY(14px);
+  }
+}
+
+.mm-origin-sheet {
+  transform-origin: var(--origin-x, 88%) var(--origin-y, 90%);
+  animation: mm-sheet-in var(--motion-base) var(--motion-ease-emphasized) both;
+}
+
+.mm-origin-sheet[data-closing="true"] {
+  animation: mm-sheet-out var(--motion-fast) var(--motion-ease-standard) both;
+}
+
+@keyframes mm-drawer-in {
+  from {
+    opacity: 0;
+    transform: translateX(-16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes mm-drawer-out {
+  from {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(-16px);
+  }
+}
+
+.mm-origin-drawer {
+  transform-origin: left center;
+  animation: mm-drawer-in var(--motion-base) var(--motion-ease-emphasized) both;
+}
+
+.mm-origin-drawer[data-closing="true"] {
+  animation: mm-drawer-out var(--motion-fast) var(--motion-ease-standard) both;
+}
+
+/* Subtle tactile squash & stretch + anticipation (<100ms dip on press) */
+.mm-squash-press {
+  transition:
+    transform 160ms var(--motion-spring-pop),
+    opacity var(--motion-fast) ease;
+}
+
+.mm-squash-press:hover:not(:disabled) {
+  transform: scale(1.025);
+}
+
+.mm-squash-press:active:not(:disabled),
+.mm-squash-press[data-anticipating="true"]:not(:disabled) {
+  transform: scale(0.96) translateY(1px);
+  transition-duration: 75ms;
+}
+
+/* Theme & palette icon morph */
+@keyframes mm-icon-pop {
+  0% {
+    opacity: 0.45;
+    transform: scale(0.82) rotate(-14deg);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.04) rotate(3deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+.mm-icon-morph {
+  animation: mm-icon-pop 190ms var(--motion-spring-pop) both;
+}
+
+/* Period crossfade without jumping layout height */
+.mm-period-fade {
+  animation: mm-fade-in 170ms var(--motion-ease-standard) both;
+}
+
+.mm-reduced-crossfade {
+  animation: mm-fade-in var(--motion-fast) ease both;
+}
+
+/* Non-layout change-blindness highlight (opacity-only overlay pseudo-element) */
+.mm-change-glow {
+  position: relative;
+}
+
+.mm-change-glow::after {
+  content: "";
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  border: 2px solid var(--primary);
+  opacity: 0;
+}
+
+@keyframes mm-glow-fade {
+  0% {
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.65;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.mm-change-glow[data-changed="true"]::after {
+  animation: mm-glow-fade 650ms var(--motion-ease-standard) both;
+}
+
+/* Subtle row action peek on hover/focus without moving text layout */
+.mm-row-peek {
+  transition: transform 90ms var(--motion-ease-standard);
+}
+
+.group:hover .mm-row-peek,
+.group:focus-within .mm-row-peek {
+  transform: translateX(-2px);
+}
+
+/* Shared Element View Transitions */
+@supports (view-transition-name: none) {
+  ::view-transition-group(mm-quick-add-surface),
+  ::view-transition-group(mm-tx-expand) {
+    animation-duration: var(--motion-base);
+    animation-timing-function: var(--motion-ease-emphasized);
+  }
+}
+
 .card-soft-surface,
 .card-gold-surface {
   border: 1px solid var(--border);
@@ -506,6 +700,108 @@ body {
   animation: mm-coin-drop 260ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* Stage 3: Staggered entrance (full mode only, capped at 8 items: 0..7 * 35ms) */
+@keyframes mm-stagger-enter {
+  from {
+    opacity: 0.9;
+    transform: translate3d(0, 8px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+:root[data-motion="full"] .mm-stagger {
+  animation: mm-stagger-enter 220ms var(--motion-ease-emphasized) backwards;
+  animation-delay: calc(min(var(--stagger-index, 0), 7) * 35ms);
+}
+
+/* Stage 3: Invalid input & PIN error shake (full mode only; reduced uses color border cue) */
+@keyframes mm-shake {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  20% {
+    transform: translate3d(-6px, 0, 0);
+  }
+  40% {
+    transform: translate3d(5px, 0, 0);
+  }
+  60% {
+    transform: translate3d(-4px, 0, 0);
+  }
+  80% {
+    transform: translate3d(3px, 0, 0);
+  }
+}
+
+:root[data-motion="full"] .mm-shake {
+  animation: mm-shake 300ms var(--motion-ease-standard) 1;
+}
+
+:root[data-motion="reduced"] .mm-error-cue {
+  transition: border-color var(--motion-fast) ease;
+}
+
+/* Stage 3: Gentle single emphasis pulse on 100%+ over-budget items */
+@keyframes mm-overbudget-once {
+  0% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  45% {
+    transform: scale(1.03);
+    opacity: 0.88;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+:root[data-motion="full"] .mm-overbudget-pulse {
+  animation: mm-overbudget-once 520ms var(--motion-ease-emphasized) 1;
+}
+
+/* Stage 3: Scroll-snap horizontal tracks with vertical page scrolling preserved */
+.mm-snap-track {
+  scroll-snap-type: x mandatory;
+  overscroll-behavior-x: contain;
+  touch-action: pan-x pan-y;
+  scrollbar-width: none;
+  scroll-padding-inline: 2px;
+}
+
+.mm-snap-track::-webkit-scrollbar {
+  display: none;
+}
+
+:root[data-motion="full"] .mm-snap-track {
+  scroll-behavior: smooth;
+}
+
+/* Stage 3: 1s GPU confetti/sparkle burst */
+@keyframes mm-confetti-burst {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(0.7);
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--cx, 0px), var(--cy, -32px), 0)
+      rotate(var(--crot, 45deg)) scale(1);
+  }
+}
+
+:root[data-motion="full"] .mm-confetti-piece {
+  animation: mm-confetti-burst 950ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
 .pb-safe {
   padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
 }
@@ -515,8 +811,39 @@ body {
 }
 
 :root[data-motion="reduced"] .animate-coin-drop,
-:root[data-motion="reduced"] .mm-overlay-enter {
+:root[data-motion="reduced"] .mm-overlay-enter,
+:root[data-motion="reduced"] .mm-origin-menu,
+:root[data-motion="reduced"] .mm-origin-sheet,
+:root[data-motion="reduced"] .mm-origin-drawer,
+:root[data-motion="reduced"] .mm-icon-morph,
+:root[data-motion="reduced"] .mm-period-fade,
+:root[data-motion="reduced"] .mm-change-glow[data-changed="true"]::after {
   animation: mm-fade-in var(--motion-fast) ease both !important;
+  transform: none !important;
+}
+
+:root[data-motion="reduced"] .mm-stagger,
+:root[data-motion="reduced"] .mm-shake,
+:root[data-motion="reduced"] .mm-overbudget-pulse {
+  animation: mm-fade-in var(--motion-fast) ease both !important;
+  animation-delay: 0ms !important;
+  transform: none !important;
+}
+
+:root[data-motion="reduced"] .mm-origin-menu[data-closing="true"],
+:root[data-motion="reduced"] .mm-origin-sheet[data-closing="true"],
+:root[data-motion="reduced"] .mm-origin-drawer[data-closing="true"] {
+  animation: none !important;
+  opacity: 0 !important;
+  transform: none !important;
+}
+
+:root[data-motion="reduced"] .mm-squash-press:hover:not(:disabled),
+:root[data-motion="reduced"] .mm-squash-press:active:not(:disabled),
+:root[data-motion="reduced"] .mm-squash-press[data-anticipating="true"]:not(:disabled),
+:root[data-motion="reduced"] .group:hover .mm-row-peek,
+:root[data-motion="reduced"] .group:focus-within .mm-row-peek {
+  transform: none !important;
 }
 
 :root[data-motion="reduced"] .animate-pulse,
@@ -538,6 +865,7 @@ body {
 :root[data-motion="off"] *::after {
   animation: none !important;
   animation-duration: 0ms !important;
+  animation-delay: 0ms !important;
   animation-iteration-count: 1 !important;
   transition: none !important;
   transition-duration: 0ms !important;
@@ -546,21 +874,54 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
   .animate-coin-drop,
-  .mm-overlay-enter {
+  .mm-overlay-enter,
+  .mm-origin-menu,
+  .mm-origin-sheet,
+  .mm-origin-drawer,
+  .mm-icon-morph,
+  .mm-period-fade,
+  .mm-stagger,
+  .mm-shake,
+  .mm-overbudget-pulse {
     animation: mm-fade-in var(--motion-fast) ease both !important;
+    animation-delay: 0ms !important;
+    transform: none !important;
+  }
+
+  .mm-confetti-piece {
+    display: none !important;
+  }
+
+  .mm-squash-press:hover:not(:disabled),
+  .mm-squash-press:active:not(:disabled),
+  .mm-squash-press[data-anticipating="true"]:not(:disabled) {
+    transform: none !important;
   }
 
   *,
   *::before,
   *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+    transition-duration: var(--motion-fast) !important;
   }
 }
 
+/* Hide body until non-English locale dictionary commits when SSR fell back to English */
+:root[data-locale-pending] body {
+  visibility: hidden;
+}
+
+/* Defer offscreen layout & paint work on long mobile screens without omitting DOM */
+.mm-cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 320px;
+}
+
 @media print {
+  .mm-cv-auto {
+    content-visibility: visible;
+  }
+
   aside,
   header,
   nav,

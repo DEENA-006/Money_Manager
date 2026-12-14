@@ -95,8 +95,13 @@ export function syncMotionAttributeOnDocument(
   const osReduced = osReducedMotion ?? detectOsReducedMotion();
   const mode = resolveMotionMode({ preference: pref, osReducedMotion: osReduced });
   if (typeof document !== "undefined") {
-    document.documentElement.setAttribute("data-motion", mode);
-    document.documentElement.setAttribute("data-motion-pref", pref);
+    const root = document.documentElement;
+    if (root.getAttribute("data-motion") !== mode) {
+      root.setAttribute("data-motion", mode);
+    }
+    if (root.getAttribute("data-motion-pref") !== pref) {
+      root.setAttribute("data-motion-pref", pref);
+    }
   }
   return mode;
 }

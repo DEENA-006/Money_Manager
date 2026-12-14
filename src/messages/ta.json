@@ -274,7 +274,8 @@
     "receiptDeleteFailed": "ரசீதை நீக்க முடியவில்லை.",
     "noReceiptsAttached": "ரசீதுகள் எதுவும் இணைக்கப்படவில்லை.",
     "removeReceiptAria": "ரசீதை நீக்கு",
-    "savedReceiptPendingNotice": "பதிவு சேமிக்கப்பட்டது. இணைப்பு கிடைத்தவுடன் திருத்து வழியாக ரசீதைச் சேர்க்கலாம்."
+    "savedReceiptPendingNotice": "பதிவு சேமிக்கப்பட்டது. இணைப்பு கிடைத்தவுடன் திருத்து வழியாக ரசீதைச் சேர்க்கலாம்.",
+    "savedConfirmLabel": "சேமிக்கப்பட்டது"
   },
   "today": {
     "title": "இன்று",
@@ -407,7 +408,7 @@
     "moreToolsTitle": "பாதுகாப்பு & குடும்பம்",
     "moreToolsSubtitle": "செயலி பூட்டு PIN, மேகக் காப்புப்பிரதி, தரவு நீக்கம் மற்றும் குடும்பப் பகிர்வை தனிப் பக்கங்களில் நிர்வகிக்கவும்.",
     "animationsLabel": "அசைவூட்டங்கள்",
-    "animationsHint": "இந்தச் சாதனத்தில் மட்டுமே சேமிக்கப்படும். நிறுத்து என அமைக்காதவரை சாதன அமைப்பைப் பின்பற்றும்.",
+    "animationsHint": "இந்தச் சாதனத்தில் மட்டுமே சேமிக்கப்படும். சுழலும் எண்கள், மெனுவின் தோற்றம், வடிவ மாற்றம், படிநிலைத் தோற்றம், அதிர்வு எச்சரிக்கை, ஸ்வைப் சைகைகள், முன்னேற்ற நிலை மற்றும் மைல்கல் கொண்டாட்டங்களைக் கட்டுப்படுத்தும்; நிறுத்து என அமைக்காதவரை சாதன அமைப்பைப் பின்பற்றும்.",
     "animationOptions": {
       "full": "முழுமை",
       "reduced": "குறைக்கப்பட்டது",
@@ -1194,5 +1195,31 @@
     "selectedDayTitle": "தேர்ந்தெடுத்த நாள்",
     "addForSelectedDay": "இந்த நாளுக்குப் பதிவு சேர்க்கவும்",
     "noEntriesForDay": "இந்த நாளில் பதிவுகள் எதுவும் இல்லை."
+  },
+  "motion": {
+    "carouselDotLabel": "{total} இல் {current} ஆம் அட்டை",
+    "carouselRegionSuffix": "நகர்த்தும் வரிசை",
+    "carouselPrev": "முந்தைய அட்டை",
+    "carouselNext": "அடுத்த அட்டை",
+    "swipeRevealHint": "வரிசை செயல்களைக் காட்டு",
+    "swipeDismissNotification": "அறிவிப்பை நீக்கு",
+    "progressTitle": "உங்கள் கோரிக்கை செயலாக்கப்படுகிறது",
+    "stepReadingData": "தரவைப் படிக்கிறது",
+    "stepCalculatingTotals": "மொத்தத்தைக் கணக்கிடுகிறது",
+    "stepBuildingPdf": "PDF உருவாக்குகிறது",
+    "stepBuildingExcel": "Excel உருவாக்குகிறது",
+    "stepReadingFile": "கோப்பைப் படிக்கிறது",
+    "stepMatchingCategories": "வகைகளைப் பொருத்துகிறது",
+    "stepCheckingDuplicates": "நகல்களைச் சரிபார்க்கிறது",
+    "stepSavingEntries": "பதிவுகளைச் சேமிக்கிறது",
+    "stepPreparingBackup": "காப்புப்பிரதி தயாரிக்கிறது",
+    "stepRestoringBackup": "பதிவுகளை மீட்டெடுக்கிறது",
+    "stepCalculatingForecast": "முன்னறிவிப்பைக் கணக்கிடுகிறது",
+    "celebrationDismiss": "கொண்டாட்டத்தை மூடு",
+    "celebrateGoalReached": "மைல்கல் சாதனை: {name} இலக்கை எட்டியது!",
+    "celebrateSavingsTarget": "சிறப்பு! {month} மாத சேமிப்பு இலக்கு எட்டப்பட்டது.",
+    "celebrateStreak": "அருமையான தொடர்ச்சி! {days} நாள் பதிவுத் தொடர் முடிந்தது.",
+    "celebrateUnderBudget": "சிறந்த கட்டுப்பாடு! {month} பட்ஜெட்டிற்குள் முடிந்தது.",
+    "celebrateImportSuccess": "இறக்குமதி முடிந்தது! {count} பதிவுகள் சரியாகச் சேர்க்கப்பட்டன."
   }
 }

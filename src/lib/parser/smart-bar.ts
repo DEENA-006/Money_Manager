@@ -2,8 +2,22 @@ import type { AppLocale } from "@/config/app";
 import type { LocalCategory } from "@/lib/offline/db";
 import { resolveCategoryLabel } from "@/lib/categories/defaults";
 import { addDaysIso } from "@/lib/recurring/schedule";
-import { isoDateSchema } from "@/lib/validation/phase1";
 import { parseDecimalMoneyToMinor } from "@/lib/money/amount";
+
+function isValidIsoDate(value: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!m) return false;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const dt = new Date(Date.UTC(year, month - 1, day));
+  return (
+    dt.getUTCFullYear() === year &&
+    dt.getUTCMonth() === month - 1 &&
+    dt.getUTCDate() === day
+  );
+}
 
 export interface SmartBarParseResult {
   amount: string | null;
@@ -382,7 +396,7 @@ export function parseSmartBarInput(
 
   // 1. Extract explicit ISO date (YYYY-MM-DD) or DD/MM(/YYYY) first
   const isoMatch = /\b(\d{4}-\d{2}-\d{2})\b/.exec(working);
-  if (isoMatch && isoDateSchema.safeParse(isoMatch[1]).success) {
+  if (isoMatch && isValidIsoDate(isoMatch[1])) {
     txDate = isoMatch[1];
     dateLabel = "explicit";
     working = working.replace(isoMatch[0], " ");
@@ -402,7 +416,7 @@ export function parseSmartBarInput(
         2,
         "0"
       )}-${String(day).padStart(2, "0")}`;
-      if (isoDateSchema.safeParse(candidate).success) {
+      if (isValidIsoDate(candidate)) {
         txDate = candidate;
         dateLabel = "explicit";
         working = working.replace(dmyMatch[0], " ");

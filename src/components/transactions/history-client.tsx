@@ -6,7 +6,6 @@ import { Filter, RotateCcw, Search, Upload, X } from "lucide-react";
 import { APP_CONFIG } from "@/config/app";
 import { getLocalDateKeyInTimezone } from "@/lib/datetime/timezone";
 import { resolveCategoryLabel } from "@/lib/categories/defaults";
-import { formatCurrency } from "@/lib/format/currency";
 import {
   computePeriodTotals,
   filterTransactionsByMember,
@@ -28,6 +27,13 @@ import {
   LazyEditTransactionModal,
   LazyQuickAddSheet,
 } from "@/components/transactions/lazy-overlays";
+import { RollingCurrency } from "@/components/motion/rolling-number";
+import {
+  getElementRectSnapshot,
+  runWithViewTransition,
+  useMotion,
+  type OriginRectSnapshot,
+} from "@/lib/motion";
 import { ExportCard } from "@/components/export/export-card";
 import { HistorySkeleton } from "@/components/ui/skeletons";
 
@@ -95,6 +101,7 @@ function HistoryBody({
   initialMemberId?: MemberFilterValue;
 }) {
   const { locale, t } = useI18n();
+  const { mode: motionMode } = useMotion();
   const { isOnline, refreshSyncState, syncNow } = useSync();
   const pendingDeletedIdsRef = React.useRef<Set<string>>(new Set());
 
@@ -143,7 +150,43 @@ function HistoryBody({
   const [loadingPage, setLoadingPage] = React.useState(true);
   const [loadError, setLoadError] = React.useState(false);
   const [editingTx, setEditingTx] = React.useState<LocalTransaction | null>(null);
+  const [activeTransitionTxId, setActiveTransitionTxId] = React.useState<string | null>(
+    null
+  );
+  const [editOriginRect, setEditOriginRect] = React.useState<OriginRectSnapshot | null>(
+    null
+  );
+  const editTriggerRef = React.useRef<HTMLElement | null>(null);
   const [sheetOpen, setSheetOpen] = React.useState(false);
+  const [sheetMounted, setSheetMounted] = React.useState(false);
+  const [sheetOriginRect, setSheetOriginRect] =
+    React.useState<OriginRectSnapshot | null>(null);
+  const sheetTriggerRef = React.useRef<HTMLElement | null>(null);
+
+  const openQuickAddSheet = React.useCallback((triggerEl?: HTMLElement | null) => {
+    sheetTriggerRef.current = triggerEl ?? null;
+    setSheetOriginRect(getElementRectSnapshot(triggerEl ?? null));
+    setSheetMounted(true);
+    setSheetOpen(true);
+  }, []);
+
+  const openEditWithTransition = React.useCallback(
+    (tx: LocalTransaction, triggerEl?: HTMLElement | null) => {
+      editTriggerRef.current = triggerEl ?? null;
+      setEditOriginRect(getElementRectSnapshot(triggerEl ?? null));
+      setActiveTransitionTxId(tx.id);
+      runWithViewTransition(
+        motionMode,
+        () => {
+          setEditingTx(tx);
+        },
+        () => {
+          setActiveTransitionTxId(null);
+        }
+      );
+    },
+    [motionMode]
+  );
   const [toast, setToast] = React.useState<{
     message: string;
     undoDeleteTx?: LocalTransaction;
@@ -479,19 +522,37 @@ function HistoryBody({
         <div>
           <p className="text-[11px] text-muted-foreground">{t("today.inLabel")}</p>
           <p className="font-mono font-semibold text-income tabular-nums">
-            {formatCurrency(periodSummary.income, { currency, numberFormat, locale })}
+            <RollingCurrency
+              value={periodSummary.income}
+              currency={currency}
+              numberFormat={numberFormat}
+              locale={locale}
+              ready={!workspace.loading}
+            />
           </p>
         </div>
         <div>
           <p className="text-[11px] text-muted-foreground">{t("today.outLabel")}</p>
           <p className="font-mono font-semibold text-expense tabular-nums">
-            {formatCurrency(periodSummary.expense, { currency, numberFormat, locale })}
+            <RollingCurrency
+              value={periodSummary.expense}
+              currency={currency}
+              numberFormat={numberFormat}
+              locale={locale}
+              ready={!workspace.loading}
+            />
           </p>
         </div>
         <div>
           <p className="text-[11px] text-muted-foreground">{t("today.balanceLabel")}</p>
           <p className="font-display font-bold text-foreground tabular-nums">
-            {formatCurrency(periodSummary.net, { currency, numberFormat, locale })}
+            <RollingCurrency
+              value={periodSummary.net}
+              currency={currency}
+              numberFormat={numberFormat}
+              locale={locale}
+              ready={!workspace.loading}
+            />
           </p>
         </div>
       </div>
@@ -634,7 +695,7 @@ function HistoryBody({
       ) : (
         <>
           <ul className="divide-y divide-border rounded-3xl border border-border bg-card">
-            {items.map((tx) => (
+            {items.map((tx, idx) => (
               <TransactionItemRow
                 key={tx.id}
                 transaction={tx}
@@ -643,13 +704,15 @@ function HistoryBody({
                 numberFormat={numberFormat}
                 locale={locale}
                 showDate
+                staggerIndex={idx < 8 ? idx : undefined}
                 currentUserId={userId}
                 authorLabel={
                   tx.user_id !== userId
                     ? (memberNameById.get(tx.user_id) ?? null)
                     : null
                 }
-                onEdit={setEditingTx}
+                onEdit={openEditWithTransition}
+                sharedTransitionActive={activeTransitionTxId === tx.id}
                 onDuplicate={(row) => void handleDuplicateTx(row)}
                 onDelete={(row) => void handleDeleteTx(row)}
               />
@@ -689,34 +752,51 @@ function HistoryBody({
           transaction={editingTx}
           categories={workspace.categories}
           hasHousehold={hasHousehold}
-          onClose={() => setEditingTx(null)}
+          originRect={editOriginRect}
+          triggerRef={editTriggerRef}
+          onClose={() => {
+            setActiveTransitionTxId(editingTx.id);
+            runWithViewTransition(
+              motionMode,
+              () => {
+                setEditingTx(null);
+              },
+              () => {
+                setActiveTransitionTxId(null);
+              }
+            );
+          }}
           onSave={handleSaveEdit}
         />
       )}
 
-      <FloatingAddButton onClick={() => setSheetOpen(true)} />
-      <LazyQuickAddSheet
-        open={sheetOpen}
-        onClose={() => setSheetOpen(false)}
-        userId={userId}
-        settings={workspace.settings}
-        categories={workspace.categories}
-        shortcuts={workspace.shortcuts}
-        transactions={workspace.transactions}
-        hasHousehold={hasHousehold}
-        onTransactionSaved={(tx) => {
-          setItems((prev) => [tx, ...prev]);
-          workspace.setTransactions((prev) => [tx, ...prev]);
-        }}
-        onTransactionRemoved={(id) => {
-          setItems((prev) => prev.filter((r) => r.id !== id));
-          workspace.setTransactions((prev) => prev.filter((r) => r.id !== id));
-        }}
-        onShortcutCreated={(sc) => workspace.setShortcuts((prev) => [...prev, sc])}
-        onShortcutDeleted={(id) =>
-          workspace.setShortcuts((prev) => prev.filter((s) => s.id !== id))
-        }
-      />
+      <FloatingAddButton open={sheetOpen} onClick={openQuickAddSheet} />
+      {sheetMounted && (
+        <LazyQuickAddSheet
+          open={sheetOpen}
+          onClose={() => setSheetOpen(false)}
+          originRect={sheetOriginRect}
+          triggerRef={sheetTriggerRef}
+          userId={userId}
+          settings={workspace.settings}
+          categories={workspace.categories}
+          shortcuts={workspace.shortcuts}
+          transactions={workspace.transactions}
+          hasHousehold={hasHousehold}
+          onTransactionSaved={(tx) => {
+            setItems((prev) => [tx, ...prev]);
+            workspace.setTransactions((prev) => [tx, ...prev]);
+          }}
+          onTransactionRemoved={(id) => {
+            setItems((prev) => prev.filter((r) => r.id !== id));
+            workspace.setTransactions((prev) => prev.filter((r) => r.id !== id));
+          }}
+          onShortcutCreated={(sc) => workspace.setShortcuts((prev) => [...prev, sc])}
+          onShortcutDeleted={(id) =>
+            workspace.setShortcuts((prev) => prev.filter((s) => s.id !== id))
+          }
+        />
+      )}
     </div>
   );
 }

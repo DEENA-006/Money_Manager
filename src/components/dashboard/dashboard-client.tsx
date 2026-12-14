@@ -16,11 +16,13 @@ import {
   filterTransactionsByMember,
   getGreetingBucketForTimezone,
   getRecentTransactions,
+  shiftMonthKey,
   type MemberFilterValue,
   type PeriodMode,
   type WeekStartDay,
 } from "@/lib/dashboard/aggregations";
-import { parseDecimalMoneyToMinor, subtractMinor } from "@/lib/money/amount";
+import { addMinor, parseDecimalMoneyToMinor, subtractMinor } from "@/lib/money/amount";
+import { computeStreakAndMissedDays } from "@/lib/streak/calendar";
 import {
   computeBudgetProgressList,
   computeMonthlyExpenseByCategory,
@@ -30,11 +32,13 @@ import { buildDecisionInsights, computeMonthForecast } from "@/lib/decisions/for
 import type { Phase4WorkspaceBundle } from "@/lib/decisions/types";
 import type {
   LocalCategory,
+  LocalDailyLog,
   LocalSettings,
   LocalShortcut,
   LocalSummaryCache,
   LocalTransaction,
 } from "@/lib/offline/db";
+import { updateOrDeleteTransactionOfflineFirst } from "@/lib/offline/sync";
 import type { AnalyticsPeriodApiPayload } from "@/lib/analytics/server-summary";
 import { useWorkspaceData } from "@/lib/offline/use-workspace-data";
 import { useSync } from "@/components/providers/sync-provider";
@@ -52,7 +56,23 @@ import { MonthlySpendCard } from "@/components/dashboard/monthly-spend-card";
 import { ProfitOverviewCard } from "@/components/dashboard/profit-overview-card";
 import { RecentTransactionsCard } from "@/components/dashboard/recent-transactions-card";
 import { FloatingAddButton } from "@/components/transactions/floating-add-button";
-import { LazyQuickAddSheet } from "@/components/transactions/lazy-overlays";
+import { cn } from "@/lib/utils";
+import {
+  LazyEditTransactionModal,
+  LazyQuickAddSheet,
+} from "@/components/transactions/lazy-overlays";
+import { LazyMilestoneCelebration } from "@/components/motion/lazy-celebration";
+import {
+  claimNextUncelebratedMilestone,
+  evaluateSavingsTargetMilestone,
+  evaluateStreakMilestone,
+  evaluateUnderBudgetMilestone,
+  getElementRectSnapshot,
+  runWithViewTransition,
+  useMotion,
+  type MilestoneEvent,
+  type OriginRectSnapshot,
+} from "@/lib/motion";
 
 export interface DashboardClientProps {
   userId: string;
@@ -61,10 +81,12 @@ export interface DashboardClientProps {
   hasHousehold: boolean;
   initialSettings: LocalSettings | null;
   initialTransactions?: LocalTransaction[];
+  initialDailyLogs?: LocalDailyLog[];
   initialCategories?: LocalCategory[];
   initialShortcuts?: LocalShortcut[];
   initialSummaries?: LocalSummaryCache | null;
   initialDecisions?: Phase4WorkspaceBundle;
+  deferInitialSync?: boolean;
 }
 
 export function DashboardClient({
@@ -74,20 +96,118 @@ export function DashboardClient({
   hasHousehold,
   initialSettings,
   initialTransactions = [],
+  initialDailyLogs = [],
   initialCategories = [],
   initialShortcuts = [],
   initialSummaries = null,
   initialDecisions,
+  deferInitialSync = false,
 }: DashboardClientProps) {
   const { locale, t } = useI18n();
-  const { isOnline } = useSync();
+  const { isOnline, refreshSyncState } = useSync();
+  const { isOff, isReduced, mode: motionMode } = useMotion();
+  const [periodFading, setPeriodFading] = React.useState(false);
+  const periodFadeTimerRef = React.useRef<number | null>(null);
+  React.useEffect(
+    () => () => {
+      if (periodFadeTimerRef.current !== null) {
+        window.clearTimeout(periodFadeTimerRef.current);
+      }
+    },
+    []
+  );
+  const triggerPeriodFade = React.useCallback(() => {
+    if (isOff) return;
+    setPeriodFading(true);
+    if (periodFadeTimerRef.current !== null) {
+      window.clearTimeout(periodFadeTimerRef.current);
+    }
+    periodFadeTimerRef.current = window.setTimeout(
+      () => setPeriodFading(false),
+      isReduced ? 120 : 220
+    );
+  }, [isOff, isReduced]);
   const workspace = useWorkspaceData(
     userId,
     initialSettings,
     initialSummaries,
-    initialDecisions
+    initialDecisions,
+    {
+      categories: initialCategories,
+      shortcuts: initialShortcuts,
+      transactions: initialTransactions,
+      dailyLogs: initialDailyLogs,
+      deferSync: deferInitialSync,
+    }
   );
   const [sheetOpen, setSheetOpen] = React.useState(false);
+  const [sheetMounted, setSheetMounted] = React.useState(false);
+  const [sheetOriginRect, setSheetOriginRect] =
+    React.useState<OriginRectSnapshot | null>(null);
+  const sheetTriggerRef = React.useRef<HTMLElement | null>(null);
+  const openQuickAddSheet = React.useCallback((triggerEl?: HTMLElement | null) => {
+    sheetTriggerRef.current = triggerEl ?? null;
+    setSheetOriginRect(getElementRectSnapshot(triggerEl ?? null));
+    setSheetMounted(true);
+    setSheetOpen(true);
+  }, []);
+
+  const [editingTx, setEditingTx] = React.useState<LocalTransaction | null>(null);
+  const [activeTransitionTxId, setActiveTransitionTxId] = React.useState<string | null>(
+    null
+  );
+  const [editOriginRect, setEditOriginRect] = React.useState<OriginRectSnapshot | null>(
+    null
+  );
+  const editTriggerRef = React.useRef<HTMLElement | null>(null);
+
+  const openEditWithTransition = React.useCallback(
+    (tx: LocalTransaction, triggerEl?: HTMLElement | null) => {
+      editTriggerRef.current = triggerEl ?? null;
+      setEditOriginRect(getElementRectSnapshot(triggerEl ?? null));
+      setActiveTransitionTxId(tx.id);
+      runWithViewTransition(
+        motionMode,
+        () => {
+          setEditingTx(tx);
+        },
+        () => {
+          setActiveTransitionTxId(null);
+        }
+      );
+    },
+    [motionMode]
+  );
+
+  const handleSaveEdit = React.useCallback(
+    async (
+      tx: LocalTransaction,
+      patch: Partial<
+        Pick<
+          LocalTransaction,
+          | "type"
+          | "amount"
+          | "category_id"
+          | "item"
+          | "note"
+          | "tx_date"
+          | "need_want"
+          | "is_private"
+        >
+      >
+    ) => {
+      const { transaction: updated } = await updateOrDeleteTransactionOfflineFirst(
+        userId,
+        tx,
+        patch
+      );
+      workspace.setTransactions((prev) =>
+        prev.map((row) => (row.id === updated.id ? updated : row))
+      );
+      await refreshSyncState();
+    },
+    [userId, workspace, refreshSyncState]
+  );
 
   const effectiveSettings = workspace.settings ?? initialSettings;
   const timezone = effectiveSettings?.timezone ?? APP_CONFIG.defaultTimezone;
@@ -609,6 +729,127 @@ export function DashboardClient({
     workspace.pendingTransactionCount,
   ]);
 
+  const [activeCelebration, setActiveCelebration] =
+    React.useState<MilestoneEvent | null>(null);
+
+  const streakSummary = React.useMemo(
+    () =>
+      computeStreakAndMissedDays({
+        transactionDates: activeTransactions
+          .filter((tx) => !tx.deleted_at)
+          .map((tx) => tx.tx_date),
+        noSpendingDates: workspace.dailyLogs
+          .filter((d) => d.status === "no_spending")
+          .map((d) => d.log_date),
+        todayDate,
+      }),
+    [activeTransactions, workspace.dailyLogs, todayDate]
+  );
+
+  const prevMonthKey = React.useMemo(
+    () => shiftMonthKey(currentMonthKey, -1),
+    [currentMonthKey]
+  );
+
+  const prevMonthExpenseSplit = React.useMemo(
+    () =>
+      computeMonthlyExpenseByCategory({
+        transactions: filteredTransactions,
+        categories: activeCategories,
+        summaryCache: effectiveSummaryCache,
+        monthKey: prevMonthKey,
+        currency,
+        pendingTransactionCount: workspace.pendingTransactionCount,
+      }),
+    [
+      filteredTransactions,
+      activeCategories,
+      effectiveSummaryCache,
+      prevMonthKey,
+      currency,
+      workspace.pendingTransactionCount,
+    ]
+  );
+
+  const underBudgetCandidate = React.useMemo(() => {
+    if (activeBudgets.length === 0 || prevMonthExpenseMinor <= BigInt(0)) {
+      return null;
+    }
+    const overallBudget = activeBudgets.find((b) => b.category_id === null);
+    let totalLimitMinor = overallBudget
+      ? parseDecimalMoneyToMinor(String(overallBudget.amount), currency)
+      : BigInt(0);
+    if (totalLimitMinor <= BigInt(0)) {
+      for (const b of activeBudgets) {
+        totalLimitMinor = addMinor(
+          totalLimitMinor,
+          parseDecimalMoneyToMinor(String(b.amount), currency)
+        );
+      }
+    }
+    const prevProgress = computeBudgetProgressList({
+      budgets: activeBudgets,
+      categories: activeCategories,
+      totalExpenseMinor: prevMonthExpenseMinor,
+      byCategory: prevMonthExpenseSplit.byCategory,
+      currency,
+      locale,
+      overallLabel: t("decisions.overallBudgetLabel"),
+      uncategorizedLabel: t("categories.others"),
+    });
+    const anyCategoryOverBudget = prevProgress.some(
+      (item) => item.spentMinor > item.limitMinor
+    );
+    return evaluateUnderBudgetMilestone({
+      prevMonthKey,
+      prevMonthExpenseMinor,
+      prevMonthBudgetsLimitMinor: totalLimitMinor,
+      anyCategoryOverBudget,
+    });
+  }, [
+    activeBudgets,
+    activeCategories,
+    prevMonthExpenseMinor,
+    prevMonthExpenseSplit,
+    prevMonthKey,
+    currency,
+    locale,
+    t,
+  ]);
+
+  React.useEffect(() => {
+    if (isLoading || memberFilter !== "all" || activeCelebration) return;
+    const candidates = [
+      evaluateSavingsTargetMilestone({
+        monthKey: currentMonthKey,
+        netMinor: currentMonthTotals.netMinor,
+        monthlySavingsGoal: effectiveSettings?.monthly_savings_goal,
+        currency,
+      }),
+      evaluateStreakMilestone(streakSummary.streakDays),
+      underBudgetCandidate,
+    ].filter((c): c is MilestoneEvent => c !== null);
+    if (candidates.length === 0) return;
+    const timer = window.setTimeout(() => {
+      const next = claimNextUncelebratedMilestone(userId, candidates);
+      if (next) {
+        setActiveCelebration(next);
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [
+    isLoading,
+    memberFilter,
+    activeCelebration,
+    currentMonthKey,
+    currentMonthTotals.netMinor,
+    effectiveSettings?.monthly_savings_goal,
+    currency,
+    streakSummary.streakDays,
+    underBudgetCandidate,
+    userId,
+  ]);
+
   const decisionInsights = React.useMemo(
     () =>
       buildDecisionInsights({
@@ -657,18 +898,18 @@ export function DashboardClient({
       <div className="flex flex-col gap-4 md:grid md:grid-cols-2 md:gap-5 lg:grid-cols-12">
         {/* Desktop Center Column (8 cols) */}
         <div className="contents lg:col-span-8 lg:flex lg:flex-col lg:gap-5">
-          {/* 1. HERO BANNER */}
+          {/* 1. HERO BANNER (instant paint for LCP) */}
           <div className="order-1 md:col-span-2 lg:order-none">
             <HeroBanner
               displayName={resolvedName}
               greetingBucket={greetingBucket}
-              onAddTransaction={() => setSheetOpen(true)}
+              onAddTransaction={() => openQuickAddSheet()}
             />
           </div>
 
-          {/* 2. FOUR QUICK ACTIONS */}
+          {/* 2. FOUR QUICK ACTIONS (individual cards stagger cleanly) */}
           <div className="order-4 md:col-span-2 lg:order-none">
-            <QuickActionsGrid onAddTransaction={() => setSheetOpen(true)} />
+            <QuickActionsGrid onAddTransaction={() => openQuickAddSheet()} />
           </div>
 
           {/* 3. DAY | WEEK | MONTH PERIOD CONTROLS + HOUSEHOLD MEMBER FILTER */}
@@ -679,8 +920,14 @@ export function DashboardClient({
               todayDate={todayDate}
               weekStartDay={weekStartDay}
               locale={locale}
-              onModeChange={setPeriodMode}
-              onAnchorChange={setAnchorDate}
+              onModeChange={(next) => {
+                setPeriodMode(next);
+                triggerPeriodFade();
+              }}
+              onAnchorChange={(next) => {
+                setAnchorDate(next);
+                triggerPeriodFade();
+              }}
             />
             {isMultiMemberHousehold && (
               <MemberFilterBar
@@ -694,7 +941,13 @@ export function DashboardClient({
 
           {/* Desktop Spend & Overview Cards */}
           <div className="contents lg:grid lg:grid-cols-2 lg:gap-5">
-            <div className="order-5 flex flex-col lg:order-none">
+            <div
+              style={{ "--stagger-index": 3 } as React.CSSProperties}
+              className={cn(
+                "mm-cv-auto mm-stagger order-5 flex flex-col lg:order-none",
+                periodFading && "mm-period-fade"
+              )}
+            >
               <MonthlySpendCard
                 loading={isLoading}
                 error={workspace.error}
@@ -705,11 +958,17 @@ export function DashboardClient({
                 numberFormat={numberFormat}
                 locale={locale}
                 onRetry={() => void workspace.reload()}
-                onAddTransaction={() => setSheetOpen(true)}
+                onAddTransaction={() => openQuickAddSheet()}
               />
             </div>
 
-            <div className="order-7 flex flex-col lg:order-none">
+            <div
+              style={{ "--stagger-index": 4 } as React.CSSProperties}
+              className={cn(
+                "mm-cv-auto mm-stagger order-7 flex flex-col lg:order-none",
+                periodFading && "mm-period-fade"
+              )}
+            >
               <ProfitOverviewCard
                 loading={isLoading}
                 error={workspace.error}
@@ -723,13 +982,19 @@ export function DashboardClient({
                 numberFormat={numberFormat}
                 locale={locale}
                 onRetry={() => void workspace.reload()}
-                onAddTransaction={() => setSheetOpen(true)}
+                onAddTransaction={() => openQuickAddSheet()}
               />
             </div>
           </div>
 
           {/* Needs vs Wants Split Card */}
-          <div className="order-8 md:col-span-2 lg:order-none">
+          <div
+            style={{ "--stagger-index": 5 } as React.CSSProperties}
+            className={cn(
+              "mm-cv-auto mm-stagger order-8 md:col-span-2 lg:order-none",
+              periodFading && "mm-period-fade"
+            )}
+          >
             <NeedsWantsCard
               loading={isLoading}
               error={workspace.error}
@@ -738,12 +1003,15 @@ export function DashboardClient({
               numberFormat={numberFormat}
               locale={locale}
               onRetry={() => void workspace.reload()}
-              onAddTransaction={() => setSheetOpen(true)}
+              onAddTransaction={() => openQuickAddSheet()}
             />
           </div>
 
           {/* Decision Panel Card */}
-          <div className="order-10 md:col-span-2 lg:order-none">
+          <div
+            style={{ "--stagger-index": 7 } as React.CSSProperties}
+            className="mm-cv-auto mm-stagger order-10 md:col-span-2 lg:order-none"
+          >
             <DecisionPanelCard
               loading={isLoading}
               error={workspace.error}
@@ -758,7 +1026,13 @@ export function DashboardClient({
         {/* Desktop Right Column (4 cols) */}
         <div className="contents lg:col-span-4 lg:flex lg:flex-col lg:gap-5">
           {/* TOTAL BALANCE (with Savings Rate when positive income exists) */}
-          <div className="order-3 md:col-span-2 lg:order-none">
+          <div
+            style={{ "--stagger-index": 2 } as React.CSSProperties}
+            className={cn(
+              "mm-stagger order-3 md:col-span-2 lg:order-none",
+              periodFading && "mm-period-fade"
+            )}
+          >
             <TotalBalanceCard
               loading={isLoading}
               error={workspace.error}
@@ -773,12 +1047,15 @@ export function DashboardClient({
               numberFormat={numberFormat}
               locale={locale}
               onRetry={() => void workspace.reload()}
-              onAddTransaction={() => setSheetOpen(true)}
+              onAddTransaction={() => openQuickAddSheet()}
             />
           </div>
 
           {/* MONTHLY BUDGET */}
-          <div className="order-9 lg:order-none">
+          <div
+            style={{ "--stagger-index": 6 } as React.CSSProperties}
+            className="mm-cv-auto mm-stagger order-9 lg:order-none"
+          >
             <MonthlyBudgetCard
               loading={isLoading}
               error={workspace.error}
@@ -790,8 +1067,8 @@ export function DashboardClient({
             />
           </div>
 
-          {/* PERIOD / RECENT TRANSACTIONS */}
-          <div className="order-6 flex flex-1 flex-col lg:order-none">
+          {/* PERIOD / RECENT TRANSACTIONS (individual rows already stagger cleanly) */}
+          <div className="mm-cv-auto order-6 flex flex-1 flex-col lg:order-none">
             <RecentTransactionsCard
               loading={isLoading}
               error={workspace.error}
@@ -805,48 +1082,84 @@ export function DashboardClient({
               currentUserId={userId}
               memberNameById={memberNameById}
               onRetry={() => void workspace.reload()}
-              onAddTransaction={() => setSheetOpen(true)}
+              onAddTransaction={() => openQuickAddSheet()}
+              onEditTransaction={openEditWithTransition}
+              activeTransitionTxId={activeTransitionTxId}
             />
           </div>
         </div>
       </div>
 
-      <FloatingAddButton onClick={() => setSheetOpen(true)} />
+      {editingTx && (
+        <LazyEditTransactionModal
+          transaction={editingTx}
+          categories={activeCategories}
+          hasHousehold={hasHousehold}
+          originRect={editOriginRect}
+          triggerRef={editTriggerRef}
+          onClose={() => {
+            setActiveTransitionTxId(editingTx.id);
+            runWithViewTransition(
+              motionMode,
+              () => {
+                setEditingTx(null);
+              },
+              () => {
+                setActiveTransitionTxId(null);
+              }
+            );
+          }}
+          onSave={handleSaveEdit}
+        />
+      )}
 
-      <LazyQuickAddSheet
-        open={sheetOpen}
-        onClose={() => setSheetOpen(false)}
-        userId={userId}
-        settings={effectiveSettings}
-        categories={activeCategories}
-        shortcuts={activeShortcuts}
-        transactions={activeTransactions}
-        hasHousehold={hasHousehold}
-        initialDate={todayDate}
-        onTransactionSaved={(saved) => {
-          workspace.setTransactions((prev) => [
-            saved,
-            ...prev.filter((row) => row.id !== saved.id),
-          ]);
-          setRemoteCache({});
-          if (isOnline) {
-            void workspace.reload();
+      <FloatingAddButton open={sheetOpen} onClick={openQuickAddSheet} />
+
+      {activeCelebration && (
+        <LazyMilestoneCelebration
+          milestone={activeCelebration}
+          onDismiss={() => setActiveCelebration(null)}
+        />
+      )}
+
+      {sheetMounted && (
+        <LazyQuickAddSheet
+          open={sheetOpen}
+          onClose={() => setSheetOpen(false)}
+          originRect={sheetOriginRect}
+          triggerRef={sheetTriggerRef}
+          userId={userId}
+          settings={effectiveSettings}
+          categories={activeCategories}
+          shortcuts={activeShortcuts}
+          transactions={activeTransactions}
+          hasHousehold={hasHousehold}
+          initialDate={todayDate}
+          onTransactionSaved={(saved) => {
+            workspace.setTransactions((prev) => [
+              saved,
+              ...prev.filter((row) => row.id !== saved.id),
+            ]);
+            setRemoteCache({});
+            if (isOnline) {
+              void workspace.reload();
+            }
+          }}
+          onTransactionRemoved={(id) => {
+            workspace.setTransactions((prev) => prev.filter((row) => row.id !== id));
+            setRemoteCache({});
+            if (isOnline) {
+              void workspace.reload();
+            }
+          }}
+          onShortcutCreated={(shortcut) =>
+            workspace.setShortcuts((prev) => [...prev, shortcut])
           }
-        }}
-        onTransactionRemoved={(id) => {
-          workspace.setTransactions((prev) => prev.filter((row) => row.id !== id));
-          setRemoteCache({});
-          if (isOnline) {
-            void workspace.reload();
+          onShortcutDeleted={(id) =>
+            workspace.setShortcuts((prev) => prev.filter((row) => row.id !== id))
           }
-        }}
-        onShortcutCreated={(shortcut) =>
-          workspace.setShortcuts((prev) => [...prev, shortcut])
-        }
-        onShortcutDeleted={(id) =>
-          workspace.setShortcuts((prev) => prev.filter((row) => row.id !== id))
-        }
-      />
+        />
+      )}
     </AppShell>
   );
 }

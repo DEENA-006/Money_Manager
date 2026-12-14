@@ -274,7 +274,8 @@
     "receiptDeleteFailed": "रसीद हटाई नहीं जा सकी।",
     "noReceiptsAttached": "अभी कोई रसीद संलग्न नहीं है।",
     "removeReceiptAria": "रसीद हटाएं",
-    "savedReceiptPendingNotice": "लेन-देन सहेजा गया। ऑनलाइन होने पर संपादित में रसीद जोड़ सकते हैं।"
+    "savedReceiptPendingNotice": "लेन-देन सहेजा गया। ऑनलाइन होने पर संपादित में रसीद जोड़ सकते हैं।",
+    "savedConfirmLabel": "सहेजा गया"
   },
   "today": {
     "title": "आज",
@@ -407,7 +408,7 @@
     "moreToolsTitle": "सुरक्षा और परिवार",
     "moreToolsSubtitle": "अपने ऐप लॉक PIN, क्लाउड बैकअप, डेटा विलोपन और पारिवारिक साझाकरण को समर्पित पृष्ठों पर प्रबंधित करें।",
     "animationsLabel": "एनिमेशन",
-    "animationsHint": "केवल इस डिवाइस पर सहेजा जाता है। बंद न होने पर सिस्टम की कम गति सेटिंग का पालन करता है।",
+    "animationsHint": "केवल इस डिवाइस पर सहेजा जाता है। यह रोलिंग नंबर, मूल-आधारित मेनू, मॉर्फ, चरणबद्ध प्रकटीकरण, अमान्य-इनपुट संकेत, स्क्रॉल स्नैप, स्वाइप जेस्चर, प्रगति और माइलस्टोन उत्सव नियंत्रित करता है; बंद न होने पर सिस्टम सेटिंग का पालन करता है।",
     "animationOptions": {
       "full": "पूर्ण",
       "reduced": "कम",
@@ -1194,5 +1195,31 @@
     "selectedDayTitle": "चयनित दिन",
     "addForSelectedDay": "इस दिन के लिए प्रविष्टि जोड़ें",
     "noEntriesForDay": "इस दिन कोई लेनदेन दर्ज नहीं है।"
+  },
+  "motion": {
+    "carouselDotLabel": "{total} में से स्लाइड {current}",
+    "carouselRegionSuffix": "कैरोसेल",
+    "carouselPrev": "पिछली स्लाइड",
+    "carouselNext": "अगली स्लाइड",
+    "swipeRevealHint": "पंक्ति विकल्प दिखाएं",
+    "swipeDismissNotification": "सूचना हटाएं",
+    "progressTitle": "आपका अनुरोध संसाधित हो रहा है",
+    "stepReadingData": "डेटा पढ़ा जा रहा है",
+    "stepCalculatingTotals": "कुल योग की गणना हो रही है",
+    "stepBuildingPdf": "PDF बनाई जा रही है",
+    "stepBuildingExcel": "Excel बनाई जा रही है",
+    "stepReadingFile": "फ़ाइल पढ़ी जा रही है",
+    "stepMatchingCategories": "श्रेणियाँ मिलाई जा रही हैं",
+    "stepCheckingDuplicates": "डुप्लिकेट जाँचे जा रहे हैं",
+    "stepSavingEntries": "प्रविष्टियाँ सहेजी जा रही हैं",
+    "stepPreparingBackup": "बैकअप तैयार किया जा रहा है",
+    "stepRestoringBackup": "प्रविष्टियाँ पुनर्स्थापित की जा रही हैं",
+    "stepCalculatingForecast": "पूर्वानुमान की गणना हो रही है",
+    "celebrationDismiss": "संदेश बंद करें",
+    "celebrateGoalReached": "माइलस्टोन पूरा: {name} ने अपना लक्ष्य प्राप्त किया!",
+    "celebrateSavingsTarget": "शाबाश! {month} के लिए मासिक बचत लक्ष्य पूरा हुआ।",
+    "celebrateStreak": "शानदार निरंतरता! {days}-दिन की लॉगिंग स्ट्रीक पूरी हुई।",
+    "celebrateUnderBudget": "बढ़िया अनुशासन! {month} बजट के भीतर सफलतापूर्वक समाप्त हुआ।",
+    "celebrateImportSuccess": "आयात पूर्ण! {count} प्रविष्टियाँ सफलतापूर्वक जोड़ी गईं।"
   }
 }

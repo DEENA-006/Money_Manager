@@ -2,7 +2,7 @@ import {
   ALLOWED_RECEIPT_MIME_TYPES,
   MAX_FILE_BYTES,
   validateUploadFileLimits,
-} from "@/lib/validation/phase5";
+} from "@/lib/validation/quick-money";
 
 export type PreparedReceiptResult =
   | { ok: true; file: File }

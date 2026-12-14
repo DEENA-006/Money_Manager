@@ -17,20 +17,23 @@ export function WidgetCard({
   title,
   subtitle,
   headerRight,
+  highlighted = false,
   className,
   children,
 }: {
   title: string;
   subtitle?: string;
   headerRight?: React.ReactNode;
+  highlighted?: boolean;
   className?: string;
   children: React.ReactNode;
 }) {
   return (
     <section
       aria-label={title}
+      data-changed={highlighted ? "true" : "false"}
       className={cn(
-        "card-soft-surface flex h-full w-full min-w-0 flex-col justify-between rounded-[18px] bg-card p-5 text-card-foreground sm:p-6",
+        "card-soft-surface mm-change-glow flex h-full w-full min-w-0 flex-col justify-between rounded-[18px] bg-card p-5 text-card-foreground sm:p-6",
         className
       )}
     >
@@ -144,6 +147,7 @@ export function FullWidthFooterLink({ href, label }: { href: string; label: stri
   return (
     <Link
       href={href}
+      prefetch={false}
       className="mt-4 flex min-h-11 w-full items-center justify-between rounded-xl bg-accent px-4 text-xs font-semibold text-accent-foreground transition-colors hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       <span>{label}</span>

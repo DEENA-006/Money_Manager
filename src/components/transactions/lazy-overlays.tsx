@@ -1,19 +1,25 @@
 "use client";
 
-import dynamic from "next/dynamic";
+import * as React from "react";
+import { QuickAddSheet } from "@/components/transactions/quick-add-sheet";
+import type { EditTransactionModal } from "@/components/transactions/edit-transaction-modal";
 
-export const LazyQuickAddSheet = dynamic(
-  () =>
-    import("@/components/transactions/quick-add-sheet").then(
-      (mod) => mod.QuickAddSheet
-    ),
-  { ssr: false }
+const EditTransactionModalLazy = React.lazy(() =>
+  import("@/components/transactions/edit-transaction-modal").then((mod) => ({
+    default: mod.EditTransactionModal,
+  }))
 );
 
-export const LazyEditTransactionModal = dynamic(
-  () =>
-    import("@/components/transactions/edit-transaction-modal").then(
-      (mod) => mod.EditTransactionModal
-    ),
-  { ssr: false }
-);
+export function LazyQuickAddSheet(props: React.ComponentProps<typeof QuickAddSheet>) {
+  return <QuickAddSheet {...props} />;
+}
+
+export function LazyEditTransactionModal(
+  props: React.ComponentProps<typeof EditTransactionModal>
+) {
+  return (
+    <React.Suspense fallback={null}>
+      <EditTransactionModalLazy {...props} />
+    </React.Suspense>
+  );
+}

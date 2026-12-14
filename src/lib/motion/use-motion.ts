@@ -17,54 +17,106 @@ import {
   type ResolvedMotionMode,
 } from "@/lib/motion/tokens";
 
-function subscribeMotionStore(onStoreChange: () => void): () => void {
-  if (typeof window === "undefined") return () => {};
+const MOTION_RESULT_CACHE = new Map<string, UseMotionResult>();
+const STORE_LISTENERS = new Set<() => void>();
+let storeCleanup: (() => void) | null = null;
+let lastSyncedSnapshot = "";
+
+function emitMotionChange() {
+  for (const listener of STORE_LISTENERS) {
+    listener();
+  }
+}
+
+function attachGlobalMotionListeners() {
+  if (typeof window === "undefined" || storeCleanup) return;
 
   const onStorage = (e: StorageEvent) => {
     if (!e.key || e.key === ANIMATION_STORAGE_KEY) {
       syncMotionAttributeOnDocument();
-      onStoreChange();
+      emitMotionChange();
     }
   };
   const onCustom = () => {
     syncMotionAttributeOnDocument();
-    onStoreChange();
+    emitMotionChange();
   };
-
-  window.addEventListener("storage", onStorage);
-  window.addEventListener(ANIMATION_CHANGE_EVENT, onCustom);
-
   const mq =
     typeof window.matchMedia === "function"
       ? window.matchMedia("(prefers-reduced-motion: reduce)")
       : null;
   const onMqChange = () => {
     syncMotionAttributeOnDocument();
-    onStoreChange();
+    emitMotionChange();
   };
+
+  window.addEventListener("storage", onStorage);
+  window.addEventListener(ANIMATION_CHANGE_EVENT, onCustom);
   mq?.addEventListener("change", onMqChange);
 
-  return () => {
+  storeCleanup = () => {
     window.removeEventListener("storage", onStorage);
     window.removeEventListener(ANIMATION_CHANGE_EVENT, onCustom);
     mq?.removeEventListener("change", onMqChange);
+    storeCleanup = null;
   };
 }
 
-function getPreferenceSnapshot(): MotionPreference {
-  return getStoredMotionPreference();
+function subscribeMotionStore(onStoreChange: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  STORE_LISTENERS.add(onStoreChange);
+  attachGlobalMotionListeners();
+  return () => {
+    STORE_LISTENERS.delete(onStoreChange);
+    if (STORE_LISTENERS.size === 0 && storeCleanup) {
+      storeCleanup();
+    }
+  };
 }
 
-function getServerPreferenceSnapshot(): MotionPreference {
-  return "full";
+function getMotionSnapshotKey(): string {
+  const pref = getStoredMotionPreference();
+  const osReduced = detectOsReducedMotion();
+  return `${pref}|${osReduced ? "1" : "0"}`;
 }
 
-function getOsReducedSnapshot(): boolean {
-  return detectOsReducedMotion();
+function getServerMotionSnapshotKey(): string {
+  return "full|0";
 }
 
-function getServerOsReducedSnapshot(): boolean {
-  return false;
+const stableSetPreference = (next: MotionPreference) => {
+  setStoredMotionPreference(next);
+};
+
+function getMotionResultForKey(key: string): UseMotionResult {
+  const cached = MOTION_RESULT_CACHE.get(key);
+  if (cached) return cached;
+
+  const [rawPref, rawOs] = key.split("|");
+  const preference: MotionPreference =
+    rawPref === "reduced" || rawPref === "off" ? rawPref : "full";
+  const osReducedMotion = rawOs === "1";
+  const mode = resolveMotionMode({ preference, osReducedMotion });
+
+  const result: UseMotionResult = {
+    preference,
+    mode,
+    isFull: mode === "full",
+    isReduced: mode === "reduced",
+    isOff: mode === "off",
+    shouldAnimate: mode !== "off",
+    osReducedMotion,
+    durations: {
+      fast: getMotionDurationMs(mode, "fast"),
+      base: getMotionDurationMs(mode, "base"),
+      slow: getMotionDurationMs(mode, "slow"),
+    },
+    easing: MOTION_EASING,
+    springs: MOTION_SPRINGS,
+    setPreference: stableSetPreference,
+  };
+  MOTION_RESULT_CACHE.set(key, result);
+  return result;
 }
 
 export interface UseMotionResult {
@@ -86,45 +138,25 @@ export interface UseMotionResult {
 }
 
 export function useMotion(): UseMotionResult {
-  const preference = React.useSyncExternalStore(
+  const key = React.useSyncExternalStore(
     subscribeMotionStore,
-    getPreferenceSnapshot,
-    getServerPreferenceSnapshot
+    getMotionSnapshotKey,
+    getServerMotionSnapshotKey
   );
-  const osReducedMotion = React.useSyncExternalStore(
-    subscribeMotionStore,
-    getOsReducedSnapshot,
-    getServerOsReducedSnapshot
-  );
-
-  const mode = resolveMotionMode({ preference, osReducedMotion });
 
   React.useEffect(() => {
-    syncMotionAttributeOnDocument(preference, osReducedMotion);
-  }, [preference, osReducedMotion]);
+    if (
+      typeof document !== "undefined" &&
+      (lastSyncedSnapshot !== key ||
+        !document.documentElement.hasAttribute("data-motion"))
+    ) {
+      lastSyncedSnapshot = key;
+      const [rawPref, rawOs] = key.split("|");
+      const pref: MotionPreference =
+        rawPref === "reduced" || rawPref === "off" ? rawPref : "full";
+      syncMotionAttributeOnDocument(pref, rawOs === "1");
+    }
+  }, [key]);
 
-  const setPreference = React.useCallback((next: MotionPreference) => {
-    setStoredMotionPreference(next);
-  }, []);
-
-  return React.useMemo(
-    () => ({
-      preference,
-      mode,
-      isFull: mode === "full",
-      isReduced: mode === "reduced",
-      isOff: mode === "off",
-      shouldAnimate: mode !== "off",
-      osReducedMotion,
-      durations: {
-        fast: getMotionDurationMs(mode, "fast"),
-        base: getMotionDurationMs(mode, "base"),
-        slow: getMotionDurationMs(mode, "slow"),
-      },
-      easing: MOTION_EASING,
-      springs: MOTION_SPRINGS,
-      setPreference,
-    }),
-    [mode, osReducedMotion, preference, setPreference]
-  );
+  return getMotionResultForKey(key);
 }

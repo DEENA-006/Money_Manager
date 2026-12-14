@@ -274,7 +274,8 @@
     "receiptDeleteFailed": "Could not delete receipt file.",
     "noReceiptsAttached": "No receipts attached yet.",
     "removeReceiptAria": "Remove receipt",
-    "savedReceiptPendingNotice": "Transaction saved. Reconnect to attach receipt files in Edit."
+    "savedReceiptPendingNotice": "Transaction saved. Reconnect to attach receipt files in Edit.",
+    "savedConfirmLabel": "Saved"
   },
   "today": {
     "title": "Today",
@@ -407,7 +408,7 @@
     "moreToolsTitle": "Security & Household",
     "moreToolsSubtitle": "Manage your App Lock PIN, cloud backups, data deletion, and family household sharing on dedicated pages.",
     "animationsLabel": "Animations",
-    "animationsHint": "Saved on this device only. Follows your system reduced-motion setting unless set to Off.",
+    "animationsHint": "Saved on this device only. Controls rolling numbers, origin menus, morphs, staggered reveals, shake cues, scroll snap, sheet gestures, honest progress and milestone celebrations; follows reduced motion unless set to Off.",
     "animationOptions": {
       "full": "Full",
       "reduced": "Reduced",
@@ -1194,5 +1195,31 @@
     "selectedDayTitle": "Selected day",
     "addForSelectedDay": "Add entry for this day",
     "noEntriesForDay": "No transactions logged on this day."
+  },
+  "motion": {
+    "carouselDotLabel": "Slide {current} of {total}",
+    "carouselRegionSuffix": "carousel",
+    "carouselPrev": "Previous slide",
+    "carouselNext": "Next slide",
+    "swipeRevealHint": "Reveal row actions",
+    "swipeDismissNotification": "Dismiss notification",
+    "progressTitle": "Working on your request",
+    "stepReadingData": "Reading data",
+    "stepCalculatingTotals": "Calculating totals",
+    "stepBuildingPdf": "Building PDF",
+    "stepBuildingExcel": "Building Excel",
+    "stepReadingFile": "Reading file",
+    "stepMatchingCategories": "Matching categories",
+    "stepCheckingDuplicates": "Checking duplicates",
+    "stepSavingEntries": "Saving entries",
+    "stepPreparingBackup": "Preparing backup",
+    "stepRestoringBackup": "Restoring entries",
+    "stepCalculatingForecast": "Calculating forecast",
+    "celebrationDismiss": "Dismiss celebration",
+    "celebrateGoalReached": "Milestone unlocked: {name} reached its target!",
+    "celebrateSavingsTarget": "Great work! Monthly savings target hit for {month}.",
+    "celebrateStreak": "Amazing consistency! {days}-day logging streak reached.",
+    "celebrateUnderBudget": "Great discipline! {month} finished under budget.",
+    "celebrateImportSuccess": "Import complete! {count} entries added cleanly."
   }
 }

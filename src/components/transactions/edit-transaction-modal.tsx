@@ -7,6 +7,7 @@ import { resolveCategoryLabel } from "@/lib/categories/defaults";
 import { prepareReceiptFileForUpload } from "@/lib/receipts/client-compress";
 import { MAX_RECEIPT_FILES } from "@/lib/validation/phase5";
 import { positiveMoneySchema, isoDateSchema } from "@/lib/validation/phase1";
+import { computeOriginFromRect, useMotion, useSheetGesture } from "@/lib/motion";
 import { useI18n } from "@/components/providers/i18n-provider";
 
 interface ReceiptListItem {
@@ -21,6 +22,8 @@ interface EditTransactionModalProps {
   transaction: LocalTransaction;
   categories: LocalCategory[];
   hasHousehold: boolean;
+  originRect?: { left: number; top: number; width: number; height: number } | null;
+  triggerRef?: React.RefObject<HTMLElement | null>;
   onClose: () => void;
   onSave: (
     tx: LocalTransaction,
@@ -44,10 +47,17 @@ export function EditTransactionModal({
   transaction,
   categories,
   hasHousehold,
+  originRect,
+  triggerRef,
   onClose,
   onSave,
 }: EditTransactionModalProps) {
   const { locale, t } = useI18n();
+  const { mode, isFull, isOff } = useMotion();
+  const [closing, setClosing] = React.useState(false);
+  const closeTimerRef = React.useRef<number | null>(null);
+  const openerRef = React.useRef<HTMLElement | null>(null);
+  const formRef = React.useRef<HTMLFormElement | null>(null);
   const [type, setType] = React.useState<"income" | "expense" | "goal_transfer">(
     transaction.type
   );
@@ -87,13 +97,49 @@ export function EditTransactionModal({
     };
   }, [transaction.id]);
 
+  const requestClose = React.useCallback(() => {
+    const restoreFocus = () => {
+      const target = triggerRef?.current ?? openerRef.current;
+      if (target && typeof target.focus === "function" && target.isConnected) {
+        window.requestAnimationFrame(() => target.focus());
+      }
+    };
+
+    if (!isFull) {
+      onClose();
+      restoreFocus();
+      return;
+    }
+    if (closing) return;
+    setClosing(true);
+    if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current);
+    closeTimerRef.current = window.setTimeout(() => {
+      setClosing(false);
+      onClose();
+      restoreFocus();
+    }, 120);
+  }, [closing, isFull, onClose, triggerRef]);
+
+  React.useEffect(() => {
+    if (
+      typeof document !== "undefined" &&
+      document.activeElement instanceof HTMLElement
+    ) {
+      openerRef.current = document.activeElement;
+    }
+    const timers = closeTimerRef;
+    return () => {
+      if (timers.current !== null) window.clearTimeout(timers.current);
+    };
+  }, []);
+
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") requestClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [requestClose]);
 
   const handleUploadModalReceipt = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -182,6 +228,21 @@ export function EditTransactionModal({
     }
   };
 
+  const origin = React.useMemo(
+    () =>
+      originRect
+        ? computeOriginFromRect(originRect)
+        : { originX: "50%", originY: "50%" },
+    [originRect]
+  );
+
+  const { dragY, isDragging, sheetGestureProps } = useSheetGesture({
+    open: true,
+    mode,
+    panelRef: formRef,
+    onDismiss: requestClose,
+  });
+
   return (
     <div
       role="dialog"
@@ -189,12 +250,35 @@ export function EditTransactionModal({
       aria-labelledby="edit-tx-title"
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-3 sm:items-center"
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget) requestClose();
       }}
     >
       <form
+        ref={formRef}
+        {...sheetGestureProps}
         onSubmit={handleSubmit}
-        className="mm-overlay-enter max-h-[90vh] w-full max-w-md space-y-3 overflow-y-auto rounded-3xl border border-border bg-card p-5 shadow-xl"
+        data-closing={closing ? "true" : "false"}
+        data-testid="edit-transaction-modal-form"
+        style={
+          {
+            "--origin-x": origin.originX,
+            "--origin-y": origin.originY,
+            ...(dragY !== 0
+              ? {
+                  transform: `translate3d(0, ${dragY}px, 0)`,
+                  transition: isDragging
+                    ? "none"
+                    : "transform 220ms cubic-bezier(0.22, 1, 0.36, 1)",
+                }
+              : {}),
+            ...(mode === "full" && !closing
+              ? { viewTransitionName: "mm-tx-expand" }
+              : {}),
+          } as React.CSSProperties
+        }
+        className={`${
+          isOff ? "" : "mm-origin-sheet"
+        } max-h-[90vh] w-full max-w-md space-y-3 overflow-y-auto overscroll-y-contain rounded-3xl border border-border bg-card p-5 shadow-xl`}
       >
         <div className="flex items-center justify-between gap-2">
           <h2 id="edit-tx-title" className="text-base font-semibold">
@@ -203,7 +287,7 @@ export function EditTransactionModal({
           <button
             type="button"
             aria-label={t("common.cancel")}
-            onClick={onClose}
+            onClick={requestClose}
             className="hit-extend flex size-11 cursor-pointer items-center justify-center rounded-xl border border-border hover:bg-muted"
           >
             <X className="size-4" aria-hidden="true" />
@@ -452,7 +536,7 @@ export function EditTransactionModal({
           </button>
           <button
             type="button"
-            onClick={onClose}
+            onClick={requestClose}
             className="min-h-11 cursor-pointer rounded-xl border border-border px-4 text-sm font-medium"
           >
             {t("common.cancel")}

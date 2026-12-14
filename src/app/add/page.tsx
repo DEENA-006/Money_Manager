@@ -1,4 +1,6 @@
 import type { LocalCategory, LocalShortcut, LocalTransaction } from "@/lib/offline/db";
+import { APP_CONFIG } from "@/config/app";
+import { getLocalDateKeyInTimezone } from "@/lib/datetime/timezone";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getAuthenticatedAppContext } from "@/lib/supabase/server-context";
 import { QuickAddClient } from "@/components/transactions/quick-add-client";
@@ -52,6 +54,8 @@ export default async function AddPage({
 
   const validDate =
     params.date && isoDateSchema.safeParse(params.date).success ? params.date : null;
+  const timezone = ctx.settings?.timezone ?? APP_CONFIG.defaultTimezone;
+  const initialTodayDate = getLocalDateKeyInTimezone(new Date(), timezone);
 
   return (
     <QuickAddClient
@@ -60,9 +64,11 @@ export default async function AddPage({
       initialSettings={ctx.settings}
       hasHousehold={ctx.hasHousehold}
       initialDate={validDate}
+      initialTodayDate={initialTodayDate}
       initialCategories={initialCategories}
       initialShortcuts={initialShortcuts}
       initialTransactions={initialTransactions}
+      deferInitialSync={!ctx.hasHousehold}
     />
   );
 }

@@ -1,10 +1,11 @@
 "use client";
 
+import * as React from "react";
 import Image from "next/image";
 import { Plus } from "lucide-react";
 import { useI18n } from "@/components/providers/i18n-provider";
 
-export function HeroBanner({
+export const HeroBanner = React.memo(function HeroBanner({
   displayName,
   greetingBucket,
   onAddTransaction,
@@ -44,7 +45,7 @@ export function HeroBanner({
             <button
               type="button"
               onClick={onAddTransaction}
-              className="btn-brand-primary inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full px-5 text-xs font-semibold shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm"
+              className="btn-brand-primary mm-squash-press inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full px-5 text-xs font-semibold shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm"
             >
               <Plus className="size-4 shrink-0" aria-hidden="true" />
               <span>{t("dashboard.addTransactionCta")}</span>
@@ -58,11 +59,11 @@ export function HeroBanner({
             alt={t("dashboard.heroImageAlt")}
             width={480}
             height={360}
-            priority
+            loading="lazy"
             className="h-36 w-48 rounded-2xl border border-border/70 object-cover shadow-sm lg:h-40 lg:w-56"
           />
         </div>
       </div>
     </section>
   );
-}
+});

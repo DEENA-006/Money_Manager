@@ -415,8 +415,17 @@ export function buildStudioReport(params: {
     weekdayMap.set(d, { outMinor: BigInt(0), count: 0 });
   }
 
+  const minorCache = new Map<string, bigint>();
+  const getTxMinor = (tx: LocalTransaction): bigint => {
+    const cached = minorCache.get(tx.id);
+    if (cached !== undefined) return cached;
+    const parsed = parseDecimalMoneyToMinor(String(tx.amount), tx.currency || currency);
+    minorCache.set(tx.id, parsed);
+    return parsed;
+  };
+
   for (const tx of filtered) {
-    const minor = parseDecimalMoneyToMinor(String(tx.amount), tx.currency || currency);
+    const minor = getTxMinor(tx);
 
     if (tx.type === "income") {
       incomeMinor = addMinor(incomeMinor, minor);
@@ -476,121 +485,132 @@ export function buildStudioReport(params: {
     }
   }
 
-  // Fill continuous calendar days across range when <= 62 days for crisp daily charts
-  const series: ReportSeriesPoint[] = [];
-  let dayCursor = filters.dateFrom;
-  let guard = 0;
-  const continuousDays: string[] = [];
-  while (dayCursor <= filters.dateTo && guard < 90) {
-    continuousDays.push(dayCursor);
-    dayCursor = addDaysIso(dayCursor, 1);
-    guard += 1;
-  }
-
-  if (continuousDays.length > 0 && filters.dateTo <= dayCursor) {
-    for (const d of continuousDays) {
-      const sCur = seriesMap.get(d) ?? {
-        inMinor: BigInt(0),
-        outMinor: BigInt(0),
-        transferMinor: BigInt(0),
-        count: 0,
-      };
-      const bal = subtractMinor(sCur.inMinor, sCur.outMinor);
-      const inDec = minorToDecimalString(sCur.inMinor, currency);
-      const outDec = minorToDecimalString(sCur.outMinor, currency);
-      const trDec = minorToDecimalString(sCur.transferMinor, currency);
-      const balDec = minorToDecimalString(bal, currency);
-      series.push({
-        key: d,
-        label: d.slice(5),
-        totalInDecimal: inDec,
-        totalOutDecimal: outDec,
-        goalTransfersDecimal: trDec,
-        balanceDecimal: balDec,
-        incomeNumber: Number(inDec),
-        expenseNumber: Number(outDec),
-        balanceNumber: Number(balDec),
-        count: sCur.count,
-      });
+  let cachedSeries: ReportSeriesPoint[] | null = null;
+  const getSeries = (): ReportSeriesPoint[] => {
+    if (cachedSeries) return cachedSeries;
+    // Fill continuous calendar days across range when <= 62 days for crisp daily charts
+    const resultSeries: ReportSeriesPoint[] = [];
+    let dayCursor = filters.dateFrom;
+    let guard = 0;
+    const continuousDays: string[] = [];
+    while (dayCursor <= filters.dateTo && guard < 90) {
+      continuousDays.push(dayCursor);
+      dayCursor = addDaysIso(dayCursor, 1);
+      guard += 1;
     }
-  } else {
-    // Longer multi-month range -> group cleanly by month
-    const months = enumerateMonthKeysInRange(filters.dateFrom, filters.dateTo);
-    const monthBuckets = new Map<
-      string,
-      { inMinor: bigint; outMinor: bigint; transferMinor: bigint; count: number }
-    >();
-    for (const tx of filtered) {
-      const mKey = tx.tx_date.slice(0, 7);
-      const minor = parseDecimalMoneyToMinor(
-        String(tx.amount),
-        tx.currency || currency
-      );
-      const cur = monthBuckets.get(mKey) ?? {
-        inMinor: BigInt(0),
-        outMinor: BigInt(0),
-        transferMinor: BigInt(0),
-        count: 0,
-      };
-      if (tx.type === "income") cur.inMinor = addMinor(cur.inMinor, minor);
-      else if (tx.type === "expense") cur.outMinor = addMinor(cur.outMinor, minor);
-      else if (tx.type === "goal_transfer") {
-        cur.transferMinor = addMinor(cur.transferMinor, minor);
+
+    if (continuousDays.length > 0 && filters.dateTo <= dayCursor) {
+      for (const d of continuousDays) {
+        const sCur = seriesMap.get(d) ?? {
+          inMinor: BigInt(0),
+          outMinor: BigInt(0),
+          transferMinor: BigInt(0),
+          count: 0,
+        };
+        const bal = subtractMinor(sCur.inMinor, sCur.outMinor);
+        const inDec = minorToDecimalString(sCur.inMinor, currency);
+        const outDec = minorToDecimalString(sCur.outMinor, currency);
+        const trDec = minorToDecimalString(sCur.transferMinor, currency);
+        const balDec = minorToDecimalString(bal, currency);
+        resultSeries.push({
+          key: d,
+          label: d.slice(5),
+          totalInDecimal: inDec,
+          totalOutDecimal: outDec,
+          goalTransfersDecimal: trDec,
+          balanceDecimal: balDec,
+          incomeNumber: Number(inDec),
+          expenseNumber: Number(outDec),
+          balanceNumber: Number(balDec),
+          count: sCur.count,
+        });
       }
-      cur.count += 1;
-      monthBuckets.set(mKey, cur);
+    } else {
+      // Longer multi-month range -> group cleanly by month
+      const months = enumerateMonthKeysInRange(filters.dateFrom, filters.dateTo);
+      const monthBuckets = new Map<
+        string,
+        { inMinor: bigint; outMinor: bigint; transferMinor: bigint; count: number }
+      >();
+      for (const tx of filtered) {
+        const mKey = tx.tx_date.slice(0, 7);
+        const minor = getTxMinor(tx);
+        const cur = monthBuckets.get(mKey) ?? {
+          inMinor: BigInt(0),
+          outMinor: BigInt(0),
+          transferMinor: BigInt(0),
+          count: 0,
+        };
+        if (tx.type === "income") cur.inMinor = addMinor(cur.inMinor, minor);
+        else if (tx.type === "expense") cur.outMinor = addMinor(cur.outMinor, minor);
+        else if (tx.type === "goal_transfer") {
+          cur.transferMinor = addMinor(cur.transferMinor, minor);
+        }
+        cur.count += 1;
+        monthBuckets.set(mKey, cur);
+      }
+      for (const mKey of months) {
+        const cur = monthBuckets.get(mKey) ?? {
+          inMinor: BigInt(0),
+          outMinor: BigInt(0),
+          transferMinor: BigInt(0),
+          count: 0,
+        };
+        const bal = subtractMinor(cur.inMinor, cur.outMinor);
+        const inDec = minorToDecimalString(cur.inMinor, currency);
+        const outDec = minorToDecimalString(cur.outMinor, currency);
+        const trDec = minorToDecimalString(cur.transferMinor, currency);
+        const balDec = minorToDecimalString(bal, currency);
+        resultSeries.push({
+          key: mKey,
+          label: mKey,
+          totalInDecimal: inDec,
+          totalOutDecimal: outDec,
+          goalTransfersDecimal: trDec,
+          balanceDecimal: balDec,
+          incomeNumber: Number(inDec),
+          expenseNumber: Number(outDec),
+          balanceNumber: Number(balDec),
+          count: cur.count,
+        });
+      }
     }
-    for (const mKey of months) {
-      const cur = monthBuckets.get(mKey) ?? {
-        inMinor: BigInt(0),
-        outMinor: BigInt(0),
-        transferMinor: BigInt(0),
-        count: 0,
-      };
-      const bal = subtractMinor(cur.inMinor, cur.outMinor);
-      const inDec = minorToDecimalString(cur.inMinor, currency);
-      const outDec = minorToDecimalString(cur.outMinor, currency);
-      const trDec = minorToDecimalString(cur.transferMinor, currency);
-      const balDec = minorToDecimalString(bal, currency);
-      series.push({
-        key: mKey,
-        label: mKey,
-        totalInDecimal: inDec,
-        totalOutDecimal: outDec,
-        goalTransfersDecimal: trDec,
-        balanceDecimal: balDec,
-        incomeNumber: Number(inDec),
-        expenseNumber: Number(outDec),
-        balanceNumber: Number(balDec),
-        count: cur.count,
-      });
+    cachedSeries = resultSeries;
+    return cachedSeries;
+  };
+
+  let cachedCategoryBreakdown: ReportCategorySlice[] | null = null;
+  const getCategoryBreakdown = (): ReportCategorySlice[] => {
+    if (cachedCategoryBreakdown) return cachedCategoryBreakdown;
+    const sqlBuckets = [...catTotalsMap.entries()].map(([categoryId, data]) => ({
+      category_id: categoryId,
+      total_in: minorToDecimalString(data.inMinor, currency),
+      total_out: minorToDecimalString(data.outMinor, currency),
+      balance: minorToDecimalString(
+        subtractMinor(data.inMinor, data.outMinor),
+        currency
+      ),
+      count: data.count,
+    }));
+
+    const { slices } = buildCategorySpendFromBuckets({
+      buckets: sqlBuckets,
+      categories: params.categories,
+      locale,
+      currency,
+      uncategorizedLabel,
+    });
+
+    const countByCatKey = new Map<string, number>();
+    for (const [k, v] of catTotalsMap.entries()) {
+      countByCatKey.set(k ?? "other", v.count);
     }
-  }
-
-  const sqlBuckets = [...catTotalsMap.entries()].map(([categoryId, data]) => ({
-    category_id: categoryId,
-    total_in: minorToDecimalString(data.inMinor, currency),
-    total_out: minorToDecimalString(data.outMinor, currency),
-    balance: minorToDecimalString(subtractMinor(data.inMinor, data.outMinor), currency),
-    count: data.count,
-  }));
-
-  const { slices } = buildCategorySpendFromBuckets({
-    buckets: sqlBuckets,
-    categories: params.categories,
-    locale,
-    currency,
-    uncategorizedLabel,
-  });
-
-  const countByCatKey = new Map<string, number>();
-  for (const [k, v] of catTotalsMap.entries()) {
-    countByCatKey.set(k ?? "other", v.count);
-  }
-  const categoryBreakdown: ReportCategorySlice[] = slices.map((slice) => ({
-    ...slice,
-    count: countByCatKey.get(slice.categoryId) ?? 0,
-  }));
+    cachedCategoryBreakdown = slices.map((slice) => ({
+      ...slice,
+      count: countByCatKey.get(slice.categoryId) ?? 0,
+    }));
+    return cachedCategoryBreakdown;
+  };
 
   // Period comparison baseline
   const baselineRange =
@@ -628,7 +648,7 @@ export function buildStudioReport(params: {
   let prevIn = BigInt(0);
   let prevOut = BigInt(0);
   for (const tx of baselineFiltered) {
-    const minor = parseDecimalMoneyToMinor(String(tx.amount), tx.currency || currency);
+    const minor = getTxMinor(tx);
     if (tx.type === "income") prevIn = addMinor(prevIn, minor);
     else if (tx.type === "expense") prevOut = addMinor(prevOut, minor);
   }
@@ -654,56 +674,7 @@ export function buildStudioReport(params: {
     }
   }
 
-  // Timeline (sorted newest first) + Top 10 expenses
-  const dayTimeline = [...filtered].sort((a, b) =>
-    `${b.tx_date}T${b.tx_at}`.localeCompare(`${a.tx_date}T${a.tx_at}`)
-  );
-
   const catMap = new Map(params.categories.map((c) => [c.id, c]));
-  const topExpenses: ReportTopExpenseItem[] = filtered
-    .filter((tx) => tx.type === "expense")
-    .sort((a, b) => {
-      const diff =
-        parseDecimalMoneyToMinor(String(b.amount), b.currency || currency) -
-        parseDecimalMoneyToMinor(String(a.amount), a.currency || currency);
-      if (diff !== BigInt(0)) return diff > BigInt(0) ? 1 : -1;
-      return b.tx_date.localeCompare(a.tx_date);
-    })
-    .slice(0, 10)
-    .map((tx) => {
-      const cat = tx.category_id ? catMap.get(tx.category_id) : undefined;
-      return {
-        id: tx.id,
-        txDate: tx.tx_date,
-        item: tx.item,
-        categoryId: tx.category_id,
-        categoryLabel: cat ? resolveCategoryLabel(cat, locale) : uncategorizedLabel,
-        needWant: tx.need_want,
-        amountDecimal: minorToDecimalString(
-          parseDecimalMoneyToMinor(String(tx.amount), tx.currency || currency),
-          currency
-        ),
-        userId: tx.user_id,
-      };
-    });
-
-  // Weekday spend pattern starting on user's week start day
-  const startDow = weekStartDay === "sunday" ? 0 : weekStartDay === "saturday" ? 6 : 1;
-  const weekdayPattern: ReportWeekdayPoint[] = [];
-  for (let i = 0; i < 7; i += 1) {
-    const dow = (startDow + i) % 7;
-    const stats = weekdayMap.get(dow) ?? { outMinor: BigInt(0), count: 0 };
-    const outDec = minorToDecimalString(stats.outMinor, currency);
-    weekdayPattern.push({
-      dow,
-      label: getShortWeekdayLabel(dow, locale),
-      totalOutDecimal: outDec,
-      expenseNumber: Number(outDec),
-      count: stats.count,
-    });
-  }
-
-  // 6-month trend ending at filters.dateTo's month (respecting active non-date filters & household privacy)
   const endMonthKey = filters.dateTo.slice(0, 7);
   const sixMonths: string[] = [];
   for (let offset = -5; offset <= 0; offset += 1) {
@@ -711,179 +682,281 @@ export function buildStudioReport(params: {
   }
   const trendStart = `${sixMonths[0]}-01`;
   const [ey, em] = endMonthKey.split("-").map(Number);
-  const trendEnd = `${endMonthKey}-${String(daysInMonth(ey, em)).padStart(2, "0")}`;
-  const trendFiltered = filterReportTransactions(
-    params.transactions,
-    params.viewerUserId,
-    {
-      ...filters,
-      dateFrom: trendStart,
-      dateTo: trendEnd,
+
+  let cachedTimeline: LocalTransaction[] | null = null;
+  const getDayTimeline = (): LocalTransaction[] => {
+    if (!cachedTimeline) {
+      cachedTimeline = [...filtered].sort((a, b) =>
+        `${b.tx_date}T${b.tx_at}`.localeCompare(`${a.tx_date}T${a.tx_at}`)
+      );
     }
-  );
-  const trendMonthlyBuckets = new Map<
-    string,
-    { inMinor: bigint; outMinor: bigint; count: number }
-  >();
-  for (const tx of trendFiltered) {
-    const mk = tx.tx_date.slice(0, 7);
-    const minor = parseDecimalMoneyToMinor(String(tx.amount), tx.currency || currency);
-    const cur = trendMonthlyBuckets.get(mk) ?? {
-      inMinor: BigInt(0),
-      outMinor: BigInt(0),
-      count: 0,
-    };
-    if (tx.type === "income") cur.inMinor = addMinor(cur.inMinor, minor);
-    else if (tx.type === "expense") cur.outMinor = addMinor(cur.outMinor, minor);
-    if (tx.type === "income" || tx.type === "expense") cur.count += 1;
-    trendMonthlyBuckets.set(mk, cur);
-  }
-  const sixMonthTrend = buildSixMonthSeriesFromMonthlySql({
-    monthlySummaries: [...trendMonthlyBuckets.entries()].map(([mk, val]) => ({
-      month_key: mk,
-      month_start: `${mk}-01`,
-      total_in: minorToDecimalString(val.inMinor, currency),
-      total_out: minorToDecimalString(val.outMinor, currency),
-      balance: minorToDecimalString(subtractMinor(val.inMinor, val.outMinor), currency),
-      count: val.count,
-      needs_total: "0.00",
-      wants_total: "0.00",
-      untagged_spend: "0.00",
-      category_totals: [],
-    })),
-    endMonthKey,
-    locale,
-    currency,
-  });
+    return cachedTimeline;
+  };
 
-  // Budgets & cumulative budget pacing for the selected range
-  const monthScopedForBudget = filterReportTransactions(
-    params.transactions,
-    params.viewerUserId,
-    {
-      ...filters,
-      dateFrom: `${endMonthKey}-01`,
-      dateTo: `${endMonthKey}-${String(daysInMonth(ey, em)).padStart(2, "0")}`,
+  let cachedTopExpenses: ReportTopExpenseItem[] | null = null;
+  const getTopExpenses = (): ReportTopExpenseItem[] => {
+    if (!cachedTopExpenses) {
+      cachedTopExpenses = filtered
+        .filter((tx) => tx.type === "expense")
+        .sort((a, b) => {
+          const diff = getTxMinor(b) - getTxMinor(a);
+          if (diff !== BigInt(0)) return diff > BigInt(0) ? 1 : -1;
+          return b.tx_date.localeCompare(a.tx_date);
+        })
+        .slice(0, 10)
+        .map((tx) => {
+          const cat = tx.category_id ? catMap.get(tx.category_id) : undefined;
+          return {
+            id: tx.id,
+            txDate: tx.tx_date,
+            item: tx.item,
+            categoryId: tx.category_id,
+            categoryLabel: cat ? resolveCategoryLabel(cat, locale) : uncategorizedLabel,
+            needWant: tx.need_want,
+            amountDecimal: minorToDecimalString(getTxMinor(tx), currency),
+            userId: tx.user_id,
+          };
+        });
     }
-  );
-  const { totalExpenseMinor: budgetSpentTotal, byCategory: budgetSpentByCat } =
-    computeMonthlyExpenseByCategory({
-      transactions: monthScopedForBudget,
-      categories: params.categories,
-      monthKey: endMonthKey,
-      currency,
-    });
-  const budgetItems = computeBudgetProgressList({
-    budgets: params.budgets ?? [],
-    categories: params.categories,
-    totalExpenseMinor: budgetSpentTotal,
-    byCategory: budgetSpentByCat,
-    currency,
-    locale,
-    overallLabel: "Overall",
-    uncategorizedLabel,
-  });
+    return cachedTopExpenses;
+  };
 
-  const goalSummaries = (params.goals ?? []).map((g) =>
-    computeGoalProgress(g, filters.dateTo, currency)
-  );
-
-  const overallBudget = budgetItems.find((b) => b.isOverall);
-  const overallBudgetMinor = overallBudget
-    ? overallBudget.limitMinor
-    : budgetItems.reduce((acc, r) => addMinor(acc, r.limitMinor), BigInt(0));
-  const hasBudgetLine = overallBudgetMinor > BigInt(0);
-  const budgetLineDecimal = hasBudgetLine
-    ? minorToDecimalString(overallBudgetMinor, currency)
-    : null;
-  const budgetLineNumber = budgetLineDecimal ? Number(budgetLineDecimal) : null;
-
-  let runningSpendMinor = BigInt(0);
-  const cumulativeBudgetSeries: ReportCumulativeBudgetPoint[] = series.map((pt) => {
-    runningSpendMinor = addMinor(
-      runningSpendMinor,
-      parseDecimalMoneyToMinor(pt.totalOutDecimal, currency)
-    );
-    const dec = minorToDecimalString(runningSpendMinor, currency);
-    return {
-      date: pt.key,
-      label: pt.label,
-      cumulativeSpendDecimal: dec,
-      cumulativeSpendNumber: Number(dec),
-      budgetLineDecimal,
-      budgetLineNumber,
-    };
-  });
-
-  // Category × Month pivot table (uses 6-month window or selected range months, whichever covers both cleanly)
-  const pivotMonths =
-    filters.dateFrom < trendStart
-      ? enumerateMonthKeysInRange(filters.dateFrom, filters.dateTo)
-      : sixMonths;
-  const pivotStart = `${pivotMonths[0]}-01`;
-  const [pyEnd, pmEnd] = pivotMonths[pivotMonths.length - 1].split("-").map(Number);
-  const pivotEnd = `${pivotMonths[pivotMonths.length - 1]}-${String(
-    daysInMonth(pyEnd, pmEnd)
-  ).padStart(2, "0")}`;
-
-  const pivotTx = filterReportTransactions(params.transactions, params.viewerUserId, {
-    ...filters,
-    dateFrom: pivotStart,
-    dateTo: pivotEnd,
-  }).filter((tx) => tx.type === "expense");
-
-  const pivotMap = new Map<string, Map<string, bigint>>();
-  const pivotColTotals = new Map<string, bigint>();
-  let pivotGrandTotalMinor = BigInt(0);
-
-  for (const mk of pivotMonths) {
-    pivotColTotals.set(mk, BigInt(0));
-  }
-
-  for (const tx of pivotTx) {
-    const catKey = tx.category_id ?? "__uncat__";
-    const mk = tx.tx_date.slice(0, 7);
-    const minor = parseDecimalMoneyToMinor(String(tx.amount), tx.currency || currency);
-
-    const rowMap = pivotMap.get(catKey) ?? new Map<string, bigint>();
-    rowMap.set(mk, addMinor(rowMap.get(mk) ?? BigInt(0), minor));
-    pivotMap.set(catKey, rowMap);
-
-    pivotColTotals.set(mk, addMinor(pivotColTotals.get(mk) ?? BigInt(0), minor));
-    pivotGrandTotalMinor = addMinor(pivotGrandTotalMinor, minor);
-  }
-
-  const pivotRows: ReportPivotRow[] = [...pivotMap.entries()]
-    .map(([catKey, monthMap]) => {
-      const categoryId = catKey === "__uncat__" ? null : catKey;
-      const cat = categoryId ? catMap.get(categoryId) : undefined;
-      const label = cat ? resolveCategoryLabel(cat, locale) : uncategorizedLabel;
-      const monthTotalsDecimal: Record<string, string> = {};
-      let rowTotalMinor = BigInt(0);
-      for (const mk of pivotMonths) {
-        const mVal = monthMap.get(mk) ?? BigInt(0);
-        monthTotalsDecimal[mk] = minorToDecimalString(mVal, currency);
-        rowTotalMinor = addMinor(rowTotalMinor, mVal);
+  let cachedWeekdayPattern: ReportWeekdayPoint[] | null = null;
+  const getWeekdayPattern = (): ReportWeekdayPoint[] => {
+    if (!cachedWeekdayPattern) {
+      const startDow =
+        weekStartDay === "sunday" ? 0 : weekStartDay === "saturday" ? 6 : 1;
+      const wp: ReportWeekdayPoint[] = [];
+      for (let i = 0; i < 7; i += 1) {
+        const dow = (startDow + i) % 7;
+        const stats = weekdayMap.get(dow) ?? { outMinor: BigInt(0), count: 0 };
+        const outDec = minorToDecimalString(stats.outMinor, currency);
+        wp.push({
+          dow,
+          label: getShortWeekdayLabel(dow, locale),
+          totalOutDecimal: outDec,
+          expenseNumber: Number(outDec),
+          count: stats.count,
+        });
       }
-      return {
-        categoryId,
-        label,
-        monthTotalsDecimal,
-        totalDecimal: minorToDecimalString(rowTotalMinor, currency),
-        totalMinor: rowTotalMinor,
-      };
-    })
-    .sort((a, b) =>
-      b.totalMinor > a.totalMinor ? 1 : b.totalMinor < a.totalMinor ? -1 : 0
-    );
+      cachedWeekdayPattern = wp;
+    }
+    return cachedWeekdayPattern;
+  };
 
-  const pivotColumnTotalsDecimal: Record<string, string> = {};
-  for (const mk of pivotMonths) {
-    pivotColumnTotalsDecimal[mk] = minorToDecimalString(
-      pivotColTotals.get(mk) ?? BigInt(0),
-      currency
-    );
+  let cachedSixMonthTrend: MonthlyBalancePoint[] | null = null;
+  const getSixMonthTrend = (): MonthlyBalancePoint[] => {
+    if (!cachedSixMonthTrend) {
+      const trendEnd = `${endMonthKey}-${String(daysInMonth(ey, em)).padStart(2, "0")}`;
+      const trendFiltered = filterReportTransactions(
+        params.transactions,
+        params.viewerUserId,
+        { ...filters, dateFrom: trendStart, dateTo: trendEnd }
+      );
+      const trendMonthlyBuckets = new Map<
+        string,
+        { inMinor: bigint; outMinor: bigint; count: number }
+      >();
+      for (const tx of trendFiltered) {
+        const mk = tx.tx_date.slice(0, 7);
+        const minor = getTxMinor(tx);
+        const cur = trendMonthlyBuckets.get(mk) ?? {
+          inMinor: BigInt(0),
+          outMinor: BigInt(0),
+          count: 0,
+        };
+        if (tx.type === "income") cur.inMinor = addMinor(cur.inMinor, minor);
+        else if (tx.type === "expense") cur.outMinor = addMinor(cur.outMinor, minor);
+        if (tx.type === "income" || tx.type === "expense") cur.count += 1;
+        trendMonthlyBuckets.set(mk, cur);
+      }
+      cachedSixMonthTrend = buildSixMonthSeriesFromMonthlySql({
+        monthlySummaries: [...trendMonthlyBuckets.entries()].map(([mk, val]) => ({
+          month_key: mk,
+          month_start: `${mk}-01`,
+          total_in: minorToDecimalString(val.inMinor, currency),
+          total_out: minorToDecimalString(val.outMinor, currency),
+          balance: minorToDecimalString(
+            subtractMinor(val.inMinor, val.outMinor),
+            currency
+          ),
+          count: val.count,
+          needs_total: "0.00",
+          wants_total: "0.00",
+          untagged_spend: "0.00",
+          category_totals: [],
+        })),
+        endMonthKey,
+        locale,
+        currency,
+      });
+    }
+    return cachedSixMonthTrend;
+  };
+
+  let cachedBudgetItems: BudgetProgressItem[] | null = null;
+  const getBudgetItems = (): BudgetProgressItem[] => {
+    if (!cachedBudgetItems) {
+      const monthScopedForBudget = filterReportTransactions(
+        params.transactions,
+        params.viewerUserId,
+        {
+          ...filters,
+          dateFrom: `${endMonthKey}-01`,
+          dateTo: `${endMonthKey}-${String(daysInMonth(ey, em)).padStart(2, "0")}`,
+        }
+      );
+      const { totalExpenseMinor: budgetSpentTotal, byCategory: budgetSpentByCat } =
+        computeMonthlyExpenseByCategory({
+          transactions: monthScopedForBudget,
+          categories: params.categories,
+          monthKey: endMonthKey,
+          currency,
+        });
+      cachedBudgetItems = computeBudgetProgressList({
+        budgets: params.budgets ?? [],
+        categories: params.categories,
+        totalExpenseMinor: budgetSpentTotal,
+        byCategory: budgetSpentByCat,
+        currency,
+        locale,
+        overallLabel: "Overall",
+        uncategorizedLabel,
+      });
+    }
+    return cachedBudgetItems;
+  };
+
+  let cachedGoalSummaries: GoalProgressSummary[] | null = null;
+  const getGoalSummaries = (): GoalProgressSummary[] => {
+    if (!cachedGoalSummaries) {
+      cachedGoalSummaries = (params.goals ?? []).map((g) =>
+        computeGoalProgress(g, filters.dateTo, currency)
+      );
+    }
+    return cachedGoalSummaries;
+  };
+
+  let cachedCumulativeBudget: ReportCumulativeBudgetPoint[] | null = null;
+  const getCumulativeBudget = (): ReportCumulativeBudgetPoint[] => {
+    if (!cachedCumulativeBudget) {
+      const items = getBudgetItems();
+      const overallBudget = items.find((b) => b.isOverall);
+      const overallBudgetMinor = overallBudget
+        ? overallBudget.limitMinor
+        : items.reduce((acc, r) => addMinor(acc, r.limitMinor), BigInt(0));
+      const hasBudgetLine = overallBudgetMinor > BigInt(0);
+      const budgetLineDecimal = hasBudgetLine
+        ? minorToDecimalString(overallBudgetMinor, currency)
+        : null;
+      const budgetLineNumber = budgetLineDecimal ? Number(budgetLineDecimal) : null;
+
+      let runningSpendMinor = BigInt(0);
+      cachedCumulativeBudget = getSeries().map((pt) => {
+        runningSpendMinor = addMinor(
+          runningSpendMinor,
+          parseDecimalMoneyToMinor(pt.totalOutDecimal, currency)
+        );
+        const dec = minorToDecimalString(runningSpendMinor, currency);
+        return {
+          date: pt.key,
+          label: pt.label,
+          cumulativeSpendDecimal: dec,
+          cumulativeSpendNumber: Number(dec),
+          budgetLineDecimal,
+          budgetLineNumber,
+        };
+      });
+    }
+    return cachedCumulativeBudget;
+  };
+
+  interface PivotBundle {
+    pivotMonths: string[];
+    pivotRows: ReportPivotRow[];
+    pivotColumnTotalsDecimal: Record<string, string>;
+    pivotGrandTotalDecimal: string;
   }
+  let cachedPivot: PivotBundle | null = null;
+  const getPivot = (): PivotBundle => {
+    if (cachedPivot) return cachedPivot;
+    const pivotMonths =
+      filters.dateFrom < trendStart
+        ? enumerateMonthKeysInRange(filters.dateFrom, filters.dateTo)
+        : sixMonths;
+    const pivotStart = `${pivotMonths[0]}-01`;
+    const [pyEnd, pmEnd] = pivotMonths[pivotMonths.length - 1].split("-").map(Number);
+    const pivotEnd = `${pivotMonths[pivotMonths.length - 1]}-${String(
+      daysInMonth(pyEnd, pmEnd)
+    ).padStart(2, "0")}`;
+
+    const pivotTx = filterReportTransactions(params.transactions, params.viewerUserId, {
+      ...filters,
+      dateFrom: pivotStart,
+      dateTo: pivotEnd,
+    }).filter((tx) => tx.type === "expense");
+
+    const pivotMap = new Map<string, Map<string, bigint>>();
+    const pivotColTotals = new Map<string, bigint>();
+    let pivotGrandTotalMinor = BigInt(0);
+
+    for (const mk of pivotMonths) {
+      pivotColTotals.set(mk, BigInt(0));
+    }
+
+    for (const tx of pivotTx) {
+      const catKey = tx.category_id ?? "__uncat__";
+      const mk = tx.tx_date.slice(0, 7);
+      const minor = getTxMinor(tx);
+
+      const rowMap = pivotMap.get(catKey) ?? new Map<string, bigint>();
+      rowMap.set(mk, addMinor(rowMap.get(mk) ?? BigInt(0), minor));
+      pivotMap.set(catKey, rowMap);
+
+      pivotColTotals.set(mk, addMinor(pivotColTotals.get(mk) ?? BigInt(0), minor));
+      pivotGrandTotalMinor = addMinor(pivotGrandTotalMinor, minor);
+    }
+
+    const pivotRows: ReportPivotRow[] = [...pivotMap.entries()]
+      .map(([catKey, monthMap]) => {
+        const categoryId = catKey === "__uncat__" ? null : catKey;
+        const cat = categoryId ? catMap.get(categoryId) : undefined;
+        const label = cat ? resolveCategoryLabel(cat, locale) : uncategorizedLabel;
+        const monthTotalsDecimal: Record<string, string> = {};
+        let rowTotalMinor = BigInt(0);
+        for (const mk of pivotMonths) {
+          const mVal = monthMap.get(mk) ?? BigInt(0);
+          monthTotalsDecimal[mk] = minorToDecimalString(mVal, currency);
+          rowTotalMinor = addMinor(rowTotalMinor, mVal);
+        }
+        return {
+          categoryId,
+          label,
+          monthTotalsDecimal,
+          totalDecimal: minorToDecimalString(rowTotalMinor, currency),
+          totalMinor: rowTotalMinor,
+        };
+      })
+      .sort((a, b) =>
+        b.totalMinor > a.totalMinor ? 1 : b.totalMinor < a.totalMinor ? -1 : 0
+      );
+
+    const pivotColumnTotalsDecimal: Record<string, string> = {};
+    for (const mk of pivotMonths) {
+      pivotColumnTotalsDecimal[mk] = minorToDecimalString(
+        pivotColTotals.get(mk) ?? BigInt(0),
+        currency
+      );
+    }
+
+    cachedPivot = {
+      pivotMonths,
+      pivotRows,
+      pivotColumnTotalsDecimal,
+      pivotGrandTotalDecimal: minorToDecimalString(pivotGrandTotalMinor, currency),
+    };
+    return cachedPivot;
+  };
 
   const savingsMetric = computeSavingsRate(balanceMinor, incomeMinor);
   const needsWantsSplit = buildNeedsWantsSplitFromTotals({
@@ -910,8 +983,12 @@ export function buildStudioReport(params: {
       savingsRate: savingsMetric.percentValue,
       count: activeCount,
     },
-    series,
-    categoryBreakdown,
+    get series() {
+      return getSeries();
+    },
+    get categoryBreakdown() {
+      return getCategoryBreakdown();
+    },
     needsWantsSplit,
     comparison,
     busiestSpendingDay: busiestDay
@@ -920,17 +997,39 @@ export function buildStudioReport(params: {
           totalOutDecimal: minorToDecimalString(busiestDay.totalOutMinor, currency),
         }
       : null,
-    dayTimeline,
-    topExpenses,
-    weekdayPattern,
-    sixMonthTrend,
-    cumulativeBudgetSeries,
-    budgetItems,
-    goalSummaries,
-    pivotMonths,
-    pivotRows,
-    pivotColumnTotalsDecimal,
-    pivotGrandTotalDecimal: minorToDecimalString(pivotGrandTotalMinor, currency),
+    get dayTimeline() {
+      return getDayTimeline();
+    },
+    get topExpenses() {
+      return getTopExpenses();
+    },
+    get weekdayPattern() {
+      return getWeekdayPattern();
+    },
+    get sixMonthTrend() {
+      return getSixMonthTrend();
+    },
+    get cumulativeBudgetSeries() {
+      return getCumulativeBudget();
+    },
+    get budgetItems() {
+      return getBudgetItems();
+    },
+    get goalSummaries() {
+      return getGoalSummaries();
+    },
+    get pivotMonths() {
+      return getPivot().pivotMonths;
+    },
+    get pivotRows() {
+      return getPivot().pivotRows;
+    },
+    get pivotColumnTotalsDecimal() {
+      return getPivot().pivotColumnTotalsDecimal;
+    },
+    get pivotGrandTotalDecimal() {
+      return getPivot().pivotGrandTotalDecimal;
+    },
   };
 }
 

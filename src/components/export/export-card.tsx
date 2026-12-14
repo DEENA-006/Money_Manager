@@ -2,6 +2,8 @@
 
 import * as React from "react";
 import { Download, FileSpreadsheet, FileText, LoaderCircle } from "lucide-react";
+import type { ProgressStepItem } from "@/components/motion/honest-progress";
+import { LazyHonestProgressBar } from "@/components/motion/lazy-celebration";
 import {
   buildExportReportSummary,
   generateExportExcelBuffer,
@@ -44,6 +46,11 @@ export function ExportCard({
   const [customStart, setCustomStart] = React.useState(`${todayDate.slice(0, 7)}-01`);
   const [customEnd, setCustomEnd] = React.useState(todayDate);
   const [exporting, setExporting] = React.useState<"xlsx" | "pdf" | null>(null);
+  const [exportProgress, setExportProgress] = React.useState<{
+    title: string;
+    percent: number;
+    steps: ProgressStepItem[];
+  } | null>(null);
   const [statusMsg, setStatusMsg] = React.useState<string | null>(null);
   const [errorMsg, setErrorMsg] = React.useState<string | null>(null);
 
@@ -134,11 +141,34 @@ export function ExportCard({
     }
 
     setExporting(format);
+    const buildLabel =
+      format === "xlsx" ? t("motion.stepBuildingExcel") : t("motion.stepBuildingPdf");
+    const progressTitle =
+      format === "xlsx" ? t("export.excelButton") : t("export.pdfButton");
+    setExportProgress({
+      title: progressTitle,
+      percent: 20,
+      steps: [
+        { id: "read", label: t("motion.stepReadingData"), status: "active" },
+        { id: "calc", label: t("motion.stepCalculatingTotals"), status: "pending" },
+        { id: "build", label: buildLabel, status: "pending" },
+      ],
+    });
     try {
       const fullTxs = await loadFullTransactionsForRange(
         resolvedBounds.startDate,
         resolvedBounds.endDate
       );
+      setExportProgress({
+        title: progressTitle,
+        percent: 50,
+        steps: [
+          { id: "read", label: t("motion.stepReadingData"), status: "done" },
+          { id: "calc", label: t("motion.stepCalculatingTotals"), status: "active" },
+          { id: "build", label: buildLabel, status: "pending" },
+        ],
+      });
+      await Promise.resolve();
       const report = buildExportReportSummary({
         transactions: fullTxs,
         categories,
@@ -153,6 +183,16 @@ export function ExportCard({
         setErrorMsg(t("export.emptyRange"));
         return;
       }
+
+      setExportProgress({
+        title: progressTitle,
+        percent: 78,
+        steps: [
+          { id: "read", label: t("motion.stepReadingData"), status: "done" },
+          { id: "calc", label: t("motion.stepCalculatingTotals"), status: "done" },
+          { id: "build", label: buildLabel, status: "active" },
+        ],
+      });
 
       const fileStem = `moneymate-${resolvedBounds.startDate}-to-${resolvedBounds.endDate}`;
       if (format === "xlsx") {
@@ -181,6 +221,15 @@ export function ExportCard({
         triggerFileDownload(buffer, "application/pdf", `${fileStem}.pdf`);
       }
 
+      setExportProgress({
+        title: progressTitle,
+        percent: 100,
+        steps: [
+          { id: "read", label: t("motion.stepReadingData"), status: "done" },
+          { id: "calc", label: t("motion.stepCalculatingTotals"), status: "done" },
+          { id: "build", label: buildLabel, status: "done" },
+        ],
+      });
       setStatusMsg(
         t("export.downloadedToast", {
           count: report.transactionCount,
@@ -191,6 +240,7 @@ export function ExportCard({
       setErrorMsg(t("export.failedToast"));
     } finally {
       setExporting(null);
+      setExportProgress(null);
     }
   };
 
@@ -350,6 +400,15 @@ export function ExportCard({
         >
           {statusMsg}
         </p>
+      )}
+
+      {exportProgress && (
+        <LazyHonestProgressBar
+          title={exportProgress.title}
+          steps={exportProgress.steps}
+          percent={exportProgress.percent}
+          compact
+        />
       )}
 
       <div className="flex flex-wrap gap-2.5">

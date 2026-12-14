@@ -1,4 +1,9 @@
-import type { LocalCategory, LocalShortcut, LocalTransaction } from "@/lib/offline/db";
+import type {
+  LocalCategory,
+  LocalDailyLog,
+  LocalShortcut,
+  LocalTransaction,
+} from "@/lib/offline/db";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { getAuthenticatedAppContext } from "@/lib/supabase/server-context";
 import { TodayClient } from "@/components/transactions/today-client";
@@ -17,9 +22,10 @@ export default async function TodayPage() {
   let initialCategories: LocalCategory[] = [];
   let initialShortcuts: LocalShortcut[] = [];
   let initialTransactions: LocalTransaction[] = [];
+  let initialDailyLogs: LocalDailyLog[] = [];
 
   if (supabase) {
-    const [catsRes, scRes, txRes] = await Promise.all([
+    const [catsRes, scRes, txRes, dlRes] = await Promise.all([
       supabase
         .from("categories")
         .select("*")
@@ -38,10 +44,17 @@ export default async function TodayPage() {
         .order("tx_date", { ascending: false })
         .order("tx_at", { ascending: false })
         .limit(120),
+      supabase
+        .from("daily_logs")
+        .select("*")
+        .eq("user_id", ctx.userId)
+        .order("log_date", { ascending: false })
+        .limit(120),
     ]);
     initialCategories = (catsRes.data ?? []) as LocalCategory[];
     initialShortcuts = (scRes.data ?? []) as LocalShortcut[];
     initialTransactions = (txRes.data ?? []) as LocalTransaction[];
+    initialDailyLogs = (dlRes.data ?? []) as LocalDailyLog[];
   }
 
   return (
@@ -54,6 +67,8 @@ export default async function TodayPage() {
       initialCategories={initialCategories}
       initialShortcuts={initialShortcuts}
       initialTransactions={initialTransactions}
+      initialDailyLogs={initialDailyLogs}
+      deferInitialSync={!ctx.hasHousehold}
     />
   );
 }
