@@ -3,7 +3,15 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { KeyRound, LoaderCircle, Mail, Wallet, AlertTriangle } from "lucide-react";
+import {
+  Eye,
+  EyeOff,
+  KeyRound,
+  LoaderCircle,
+  Mail,
+  Wallet,
+  AlertTriangle,
+} from "lucide-react";
 import { APP_CONFIG } from "@/config/app";
 import { useI18n } from "@/components/providers/i18n-provider";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
@@ -20,6 +28,7 @@ interface AuthCardProps {
   initialPasswordAction?: "signin" | "signup";
   initialErrorCode?: string | null;
   resetPinFlow?: boolean;
+  redirectAfterLogin?: string;
 }
 
 export function AuthCard({
@@ -27,8 +36,11 @@ export function AuthCard({
   initialPasswordAction = "signin",
   initialErrorCode = null,
   resetPinFlow = false,
+  redirectAfterLogin,
 }: AuthCardProps) {
-  const postLoginTarget = resetPinFlow ? "/security?reset_pin=1" : "/";
+  const postLoginTarget = resetPinFlow
+    ? "/security?reset_pin=1"
+    : (redirectAfterLogin ?? "/");
   const { t } = useI18n();
   const router = useRouter();
   const { isConfigured } = getSupabasePublicEnv();
@@ -48,6 +60,8 @@ export function AuthCard({
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [confirmPassword, setConfirmPassword] = React.useState("");
+  const [showPassword, setShowPassword] = React.useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [errorKey, setErrorKey] = React.useState<string | null>(initialBannerKey);
   const [noticeKey, setNoticeKey] = React.useState<string | null>(null);
@@ -59,7 +73,9 @@ export function AuthCard({
     }
     const redirectTo = resetPinFlow
       ? `${getAppOrigin()}/auth/callback?next=${encodeURIComponent("/security?reset_pin=1")}`
-      : `${getAppOrigin()}/auth/callback`;
+      : redirectAfterLogin
+        ? `${getAppOrigin()}/auth/callback?next=${encodeURIComponent(redirectAfterLogin)}`
+        : `${getAppOrigin()}/auth/callback`;
     const { error: otpError } = await supabase.auth.signInWithOtp({
       email: targetEmail,
       options: {
@@ -260,21 +276,36 @@ export function AuthCard({
                 >
                   {t("auth.passwordLabel")}
                 </label>
-                <input
-                  id={`${id}-pw-password`}
-                  type="password"
-                  name="password"
-                  required
-                  minLength={8}
-                  autoComplete={
-                    passwordAction === "signin" ? "current-password" : "new-password"
-                  }
-                  value={password}
-                  disabled={busy}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder={t("auth.passwordPlaceholder")}
-                  className="h-12 w-full rounded-xl border border-input bg-background px-3.5 text-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                />
+                <div className="relative flex items-center">
+                  <input
+                    id={`${id}-pw-password`}
+                    type={showPassword ? "text" : "password"}
+                    name="password"
+                    required
+                    minLength={8}
+                    autoComplete={
+                      passwordAction === "signin" ? "current-password" : "new-password"
+                    }
+                    value={password}
+                    disabled={busy}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder={t("auth.passwordPlaceholder")}
+                    className="h-12 w-full rounded-xl border border-input bg-background px-3.5 pr-12 text-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  />
+                  <button
+                    type="button"
+                    aria-pressed={showPassword}
+                    aria-label={t("account.togglePasswordVisibility")}
+                    onClick={() => setShowPassword((v) => !v)}
+                    className="absolute right-1 flex size-10 cursor-pointer items-center justify-center rounded-lg text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {showPassword ? (
+                      <EyeOff className="size-4" aria-hidden="true" />
+                    ) : (
+                      <Eye className="size-4" aria-hidden="true" />
+                    )}
+                  </button>
+                </div>
               </div>
 
               {passwordAction === "signup" && (
@@ -285,19 +316,34 @@ export function AuthCard({
                   >
                     {t("auth.confirmPasswordLabel")}
                   </label>
-                  <input
-                    id={`${id}-pw-confirm`}
-                    type="password"
-                    name="confirmPassword"
-                    required
-                    minLength={8}
-                    autoComplete="new-password"
-                    value={confirmPassword}
-                    disabled={busy}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    placeholder={t("auth.passwordPlaceholder")}
-                    className="h-12 w-full rounded-xl border border-input bg-background px-3.5 text-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  />
+                  <div className="relative flex items-center">
+                    <input
+                      id={`${id}-pw-confirm`}
+                      type={showConfirmPassword ? "text" : "password"}
+                      name="confirmPassword"
+                      required
+                      minLength={8}
+                      autoComplete="new-password"
+                      value={confirmPassword}
+                      disabled={busy}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      placeholder={t("auth.passwordPlaceholder")}
+                      className="h-12 w-full rounded-xl border border-input bg-background px-3.5 pr-12 text-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    />
+                    <button
+                      type="button"
+                      aria-pressed={showConfirmPassword}
+                      aria-label={t("account.togglePasswordVisibility")}
+                      onClick={() => setShowConfirmPassword((v) => !v)}
+                      className="absolute right-1 flex size-10 cursor-pointer items-center justify-center rounded-lg text-muted-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      {showConfirmPassword ? (
+                        <EyeOff className="size-4" aria-hidden="true" />
+                      ) : (
+                        <Eye className="size-4" aria-hidden="true" />
+                      )}
+                    </button>
+                  </div>
                 </div>
               )}
 

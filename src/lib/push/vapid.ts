@@ -138,5 +138,24 @@ export async function dispatchWebPushForUser(
       .eq("user_id", userId);
   }
 
+  if (sent > 0 || failed > 0) {
+    const telemetryRows: Array<{
+      user_id: string;
+      channel: "push";
+      status: "sent" | "failed";
+    }> = [];
+    for (let i = 0; i < sent; i += 1) {
+      telemetryRows.push({ user_id: userId, channel: "push", status: "sent" });
+    }
+    for (let i = 0; i < failed; i += 1) {
+      telemetryRows.push({ user_id: userId, channel: "push", status: "failed" });
+    }
+    try {
+      await adminSupabase.from("notification_delivery_logs").insert(telemetryRows);
+    } catch {
+      // Telemetry insert must never block push delivery
+    }
+  }
+
   return { sent, removed, failed };
 }

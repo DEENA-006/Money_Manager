@@ -1,8 +1,14 @@
+import crypto from "node:crypto";
 import { NextResponse } from "next/server";
 import { requireAuthenticatedApi } from "@/lib/api/auth";
 import { pushSubscriptionSchema } from "@/lib/validation/phase2";
 import { getPublicVapidKey, isWebPushConfigured } from "@/lib/push/vapid";
 import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+
+function hashEndpoint(endpoint: string | null | undefined): string | null {
+  if (!endpoint) return null;
+  return crypto.createHash("sha256").update(endpoint).digest("hex");
+}
 
 export async function GET() {
   const { errorResponse, supabase, user } = await requireAuthenticatedApi();
@@ -20,6 +26,7 @@ export async function GET() {
 
   const devices = (data ?? []).map((row) => ({
     id: row.id as string,
+    endpoint_hash: hashEndpoint(row.endpoint as string | null | undefined),
     user_agent: (row.user_agent as string | null) ?? null,
     created_at: row.created_at as string,
     last_seen_at: (row.last_seen_at as string | null) ?? (row.created_at as string),

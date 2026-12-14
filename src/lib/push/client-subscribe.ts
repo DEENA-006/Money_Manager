@@ -2,9 +2,34 @@
 
 export interface PushDeviceSummary {
   id: string;
+  endpoint_hash?: string | null;
   user_agent: string | null;
   created_at: string;
   last_seen_at: string;
+}
+
+export async function getCurrentPushEndpointHash(): Promise<string | null> {
+  if (
+    typeof window === "undefined" ||
+    !("serviceWorker" in navigator) ||
+    !window.crypto?.subtle
+  ) {
+    return null;
+  }
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    const sub = reg ? await reg.pushManager?.getSubscription() : null;
+    if (!sub?.endpoint) return null;
+    const digest = await window.crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(sub.endpoint)
+    );
+    return Array.from(new Uint8Array(digest))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+  } catch {
+    return null;
+  }
 }
 
 export function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {

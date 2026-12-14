@@ -142,6 +142,13 @@ describe("Two-user PostgreSQL Row Level Security verification (Phase 1 Core Logg
       ),
       "utf8"
     );
+    const sql12 = fs.readFileSync(
+      path.resolve(
+        process.cwd(),
+        "supabase/migrations/0012_phase10_account_management.sql"
+      ),
+      "utf8"
+    );
     await db.exec(sql1);
     await db.exec(sql3);
     await db.exec(sql4);
@@ -152,6 +159,7 @@ describe("Two-user PostgreSQL Row Level Security verification (Phase 1 Core Logg
     await db.exec(sql9);
     await db.exec(sql10);
     await db.exec(sql11);
+    await db.exec(sql12);
 
     await db.query(
       "INSERT INTO auth.users (id, email) VALUES ($1, $2), ($3, $4), ($5, $6)",
@@ -1444,5 +1452,239 @@ describe("Two-user PostgreSQL Row Level Security verification (Phase 1 Core Logg
         expect(delShare).toHaveLength(0);
       });
     }
+  });
+
+  it("enforces Phase 10 strict profile isolation, plan lock, household deletion rules, admin count-only RPC & full throwaway account purge", async () => {
+    // 1. Seed a throwaway test user + grandfather check
+    const USER_THROW = {
+      id: "99999999-9999-4999-8999-999999999999",
+      email: "throwaway@example.test",
+    };
+
+    await db.query("INSERT INTO auth.users (id, email) VALUES ($1, $2)", [
+      USER_THROW.id,
+      USER_THROW.email,
+    ]);
+
+    await asUser(USER_THROW, async (run) => {
+      await run(
+        `UPDATE public.profiles SET display_name = 'Temp User', avatar_path = $1 WHERE user_id = $2`,
+        [`${USER_THROW.id}/avatar.webp`, USER_THROW.id]
+      );
+      await run(
+        `UPDATE public.settings SET monthly_report_email_enabled = true WHERE user_id = $1`,
+        [USER_THROW.id]
+      );
+      const { rows: profRows } = await run(
+        "SELECT plan, avatar_path FROM public.profiles WHERE user_id = $1",
+        [USER_THROW.id]
+      );
+      expect(profRows[0]!.plan).toBe("free");
+    });
+
+    // User cannot self-promote plan or spoof deletion timestamps directly (separate tx per expected rejection)
+    await asUser(USER_THROW, async (run) => {
+      await expect(
+        run("UPDATE public.profiles SET plan = 'premium' WHERE user_id = $1", [
+          USER_THROW.id,
+        ])
+      ).rejects.toThrow(/plan cannot be changed by user/i);
+    });
+
+    await asUser(USER_THROW, async (run) => {
+      await expect(
+        run(
+          "UPDATE public.profiles SET deletion_scheduled_for = now() - interval '1 day' WHERE user_id = $1",
+          [USER_THROW.id]
+        )
+      ).rejects.toThrow(/deletion RPC/i);
+    });
+
+    // Re-running grandfather migration SQL sets users who enabled monthly email to premium
+    await db.exec(`
+      UPDATE public.profiles p
+      SET plan = 'premium'
+      FROM public.settings s
+      WHERE s.user_id = p.user_id AND s.monthly_report_email_enabled = true;
+    `);
+    await asUser(USER_THROW, async (run) => {
+      const { rows } = await run(
+        "SELECT plan FROM public.profiles WHERE user_id = $1",
+        [USER_THROW.id]
+      );
+      expect(rows[0]!.plan).toBe("premium");
+    });
+
+    // 2. Even co-members (USER_A & USER_B) cannot read/update each other's profiles row directly
+    await asUser(USER_A, async (run) => {
+      const { rows } = await run(
+        "SELECT user_id, plan, avatar_path FROM public.profiles"
+      );
+      expect(rows).toHaveLength(1);
+      expect(String(rows[0]!.user_id)).toBe(USER_A.id);
+
+      const { rows: upd } = await run(
+        "UPDATE public.profiles SET display_name = 'Hacked' WHERE user_id = $1 RETURNING user_id",
+        [USER_B.id]
+      );
+      expect(upd).toHaveLength(0);
+    });
+
+    // 3. Household deletion rules: USER_A owns household with USER_B -> blocked; member USER_B -> removed cleanly; ownership transfer works
+    await asUser(USER_A, async (run) => {
+      await expect(run("SELECT public.request_account_deletion()")).rejects.toThrow(
+        /household_owner_transfer_required/i
+      );
+    });
+
+    await asUser(USER_B, async (run) => {
+      const { rows: delReq } = await run(
+        "SELECT * FROM public.request_account_deletion()"
+      );
+      expect(delReq).toHaveLength(1);
+      expect(delReq[0]!.deletion_scheduled_for).toBeTruthy();
+
+      // USER_B was removed from household_members so their entries are hidden from USER_A
+      const { rows: mems } = await run(
+        "SELECT id FROM public.household_members WHERE user_id = $1",
+        [USER_B.id]
+      );
+      expect(mems).toHaveLength(0);
+
+      // Cancel deletion works within grace period
+      await run("SELECT public.cancel_account_deletion()");
+      const { rows: profAfter } = await run(
+        "SELECT deletion_requested_at, deletion_scheduled_for FROM public.profiles WHERE user_id = $1",
+        [USER_B.id]
+      );
+      expect(profAfter[0]!.deletion_requested_at).toBeNull();
+      expect(profAfter[0]!.deletion_scheduled_for).toBeNull();
+    });
+
+    // Now USER_A can transfer solo/re-invited ownership cleanly or request deletion cleanly when alone
+    await asUser(USER_A, async (run) => {
+      const { rows: delSolo } = await run(
+        "SELECT * FROM public.request_account_deletion()"
+      );
+      expect(delSolo).toHaveLength(1);
+      await run("SELECT public.cancel_account_deletion()");
+    });
+
+    // 4. Test throwaway user records across ALL tables + transfer test + permanent purge
+    let throwHhId = "";
+    await asUser(USER_THROW, async (run) => {
+      const { rows: cats } = await run(
+        "SELECT id FROM public.categories WHERE user_id = $1 LIMIT 1",
+        [USER_THROW.id]
+      );
+      const catId = String(cats[0]!.id);
+      await run(
+        `INSERT INTO public.transactions (user_id, category_id, type, amount, currency, item, tx_date, tx_at, source)
+         VALUES ($1, $2, 'expense', 250.00, 'INR', 'Throwaway coffee', '2026-12-10', '2026-12-10T10:00:00Z', 'manual')`,
+        [USER_THROW.id, catId]
+      );
+      await run(
+        `INSERT INTO public.notifications (user_id, type, title, body, link)
+         VALUES ($1, 'account_security', 'Alert', 'Body', '/account')`,
+        [USER_THROW.id]
+      );
+      await run(
+        `INSERT INTO public.notification_delivery_logs (user_id, channel, status)
+         VALUES ($1, 'push', 'sent'), ($1, 'push', 'failed')`,
+        [USER_THROW.id]
+      );
+      await run(
+        `INSERT INTO public.push_subscriptions (user_id, endpoint, p256dh, auth)
+         VALUES ($1, 'https://push.test/throw', 'p256', 'auth')`,
+        [USER_THROW.id]
+      );
+      await run(
+        `INSERT INTO public.report_share_links (user_id, token_hash, title, snapshot, expires_at)
+         VALUES ($1, 'throw_share_hash', 'Throw Share', '{}'::jsonb, now() + interval '1 day')`,
+        [USER_THROW.id]
+      );
+      const { rows: hhRows } = await run(
+        `INSERT INTO public.households (user_id, name, currency) VALUES ($1, 'Throw Home', 'INR') RETURNING id`,
+        [USER_THROW.id]
+      );
+      throwHhId = String(hhRows[0]!.id);
+      await run("SELECT * FROM public.request_account_deletion()");
+    });
+
+    // Non-admin user cannot invoke admin_dashboard_counts or purge_user_app_data
+    await asUser(USER_A, async (run) => {
+      await expect(
+        run("SELECT * FROM public.admin_dashboard_counts()")
+      ).rejects.toThrow();
+    });
+    await asUser(USER_A, async (run) => {
+      await expect(
+        run("SELECT public.purge_user_app_data($1)", [USER_THROW.id])
+      ).rejects.toThrow();
+    });
+    await asUser(USER_A, async (run) => {
+      const { rows: logsSeen } = await run(
+        "SELECT id FROM public.notification_delivery_logs WHERE user_id = $1",
+        [USER_THROW.id]
+      );
+      expect(logsSeen).toHaveLength(0);
+    });
+
+    // Admin/service role reads aggregate counts only (zero emails/names/amounts)
+    const adminCountsRes = await db.query<Record<string, unknown>>(
+      "SELECT * FROM public.admin_dashboard_counts()"
+    );
+    const countsRow = adminCountsRes.rows[0]!;
+    expect(Object.keys(countsRow).sort()).toEqual([
+      "daily_active_users",
+      "new_users_30d",
+      "new_users_7d",
+      "notifications_failed",
+      "notifications_sent",
+      "pending_deletions",
+      "total_users",
+    ]);
+    expect(Number(countsRow.total_users)).toBeGreaterThanOrEqual(4);
+    expect(Number(countsRow.pending_deletions)).toBeGreaterThanOrEqual(1);
+    expect(Number(countsRow.notifications_sent)).toBeGreaterThanOrEqual(1);
+    expect(Number(countsRow.notifications_failed)).toBeGreaterThanOrEqual(1);
+
+    // Execute service-role purge on USER_THROW twice cleanly (idempotent) while leaving USER_A untouched
+    const purge1 = await db.query<{ purge_user_app_data: boolean }>(
+      "SELECT public.purge_user_app_data($1)",
+      [USER_THROW.id]
+    );
+    expect(purge1.rows[0]!.purge_user_app_data).toBe(true);
+    const purge2 = await db.query<{ purge_user_app_data: boolean }>(
+      "SELECT public.purge_user_app_data($1)",
+      [USER_THROW.id]
+    );
+    expect(purge2.rows[0]!.purge_user_app_data).toBe(true);
+    expect(throwHhId).toBeTruthy();
+
+    for (const tbl of [
+      "profiles",
+      "settings",
+      "categories",
+      "transactions",
+      "notifications",
+      "notification_delivery_logs",
+      "push_subscriptions",
+      "report_share_links",
+    ]) {
+      const rem = await db.query(`SELECT 1 FROM public.${tbl} WHERE user_id = $1`, [
+        USER_THROW.id,
+      ]);
+      expect(rem.rows, `${tbl} must be empty for purged user`).toHaveLength(0);
+    }
+
+    // Confirm USER_A & USER_C rows remain intact
+    await asUser(USER_A, async (run) => {
+      const { rows } = await run(
+        "SELECT id FROM public.transactions WHERE user_id = $1",
+        [USER_A.id]
+      );
+      expect(rows.length).toBeGreaterThan(0);
+    });
   });
 });

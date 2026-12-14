@@ -468,7 +468,7 @@ describe("Phase 8 — Reports Studio Math Parity & Privacy", () => {
           }
           if (table === "profiles") {
             return Promise.resolve({
-              data: { email: "user@example.test" },
+              data: { email: "user@example.test", plan: "premium" },
               error: null,
             });
           }

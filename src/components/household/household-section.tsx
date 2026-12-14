@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import {
+  ArrowRightLeft,
   Check,
   Copy,
   History,
@@ -176,6 +177,33 @@ export function HouseholdSection({
       const next = (await res.json()) as HouseholdBundle;
       applyBundle(next);
       setStatusMsg(t("household.removedToast"));
+      await workspace.reload();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleTransferOwnership = async (targetUserId: string) => {
+    if (!bundle?.household) return;
+    setErrorMsg(null);
+    setStatusMsg(null);
+    setBusy(true);
+    try {
+      const res = await fetch("/api/household/transfer-ownership", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          household_id: bundle.household.id,
+          new_owner_user_id: targetUserId,
+        }),
+      });
+      if (!res.ok) {
+        setErrorMsg(t("household.transferError"));
+        return;
+      }
+      const next = (await res.json()) as HouseholdBundle;
+      applyBundle(next);
+      setStatusMsg(t("household.transferredToast"));
       await workspace.reload();
     } finally {
       setBusy(false);
@@ -389,15 +417,27 @@ export function HouseholdSection({
                       </p>
                     </div>
                     {bundle.household?.my_role === "owner" && !isSelf && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void handleRemoveMember(m.user_id)}
-                        className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-lg border border-border px-2.5 text-xs font-medium text-expense hover:bg-expense-muted"
-                      >
-                        <UserMinus className="size-3.5" aria-hidden="true" />
-                        <span>{t("household.removeMemberButton")}</span>
-                      </button>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleTransferOwnership(m.user_id)}
+                          data-testid={`transfer-owner-${m.user_id}`}
+                          className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-lg border border-border px-2.5 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
+                        >
+                          <ArrowRightLeft className="size-3.5" aria-hidden="true" />
+                          <span>{t("household.makeOwnerButton")}</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleRemoveMember(m.user_id)}
+                          className="inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-lg border border-border px-2.5 text-xs font-medium text-expense hover:bg-expense-muted disabled:opacity-50"
+                        >
+                          <UserMinus className="size-3.5" aria-hidden="true" />
+                          <span>{t("household.removeMemberButton")}</span>
+                        </button>
+                      </div>
                     )}
                   </li>
                 );

@@ -36,7 +36,8 @@ export interface HouseholdActivityItem {
     | "joined"
     | "left"
     | "removed"
-    | "created";
+    | "created"
+    | "transferred";
   summary: string | null;
   created_at: string;
 }
@@ -154,11 +155,25 @@ export async function fetchUserHouseholdBundle(
     { display_name: string | null; email: string | null }
   >();
   if (memberUserIds.length > 0) {
-    const { data: profiles } = await supabase
-      .from("profiles")
-      .select("user_id, display_name, email")
-      .in("user_id", memberUserIds);
-    for (const p of profiles ?? []) {
+    let profileRows: Array<{
+      user_id: string;
+      display_name: string | null;
+      email: string | null;
+    }> = [];
+    const { data: rpcProfiles, error: rpcErr } = await supabase.rpc(
+      "list_household_member_profiles",
+      { p_household_id: hhId }
+    );
+    if (!rpcErr && Array.isArray(rpcProfiles)) {
+      profileRows = rpcProfiles as typeof profileRows;
+    } else {
+      const { data: fallbackProfiles } = await supabase
+        .from("profiles")
+        .select("user_id, display_name, email")
+        .in("user_id", memberUserIds);
+      profileRows = (fallbackProfiles ?? []) as typeof profileRows;
+    }
+    for (const p of profileRows) {
       profileMap.set(String(p.user_id), {
         display_name: p.display_name ?? null,
         email: p.email ?? null,

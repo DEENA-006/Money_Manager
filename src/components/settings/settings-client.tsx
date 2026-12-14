@@ -3,7 +3,17 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Check, LoaderCircle, Lock, Send, ShieldCheck, Users } from "lucide-react";
+import {
+  ArrowRight,
+  Check,
+  LoaderCircle,
+  Lock,
+  Send,
+  ShieldCheck,
+  UserCog,
+  Users,
+} from "lucide-react";
+import { canUseScheduledMonthlyReportEmail, type UserPlan } from "@/lib/account/plan";
 import { APP_CONFIG, SUPPORTED_LOCALES, type AppLocale } from "@/config/app";
 import { LOCALE_LABELS } from "@/lib/i18n/config";
 import { SUPPORTED_CURRENCIES, type NumberFormatMode } from "@/lib/format/currency";
@@ -56,15 +66,19 @@ export function SettingsClient({
   userId,
   userEmail,
   initialSettings,
+  userPlan,
   telegramFeatureEnabled = false,
   telegramBotUsername = null,
 }: {
   userId: string;
   userEmail: string | null;
   initialSettings: LocalSettings | null;
+  userPlan?: UserPlan;
   telegramFeatureEnabled?: boolean;
   telegramBotUsername?: string | null;
 }) {
+  const effectivePlan: UserPlan =
+    userPlan ?? (initialSettings?.monthly_report_email_enabled ? "premium" : "free");
   const router = useRouter();
   const workspace = useWorkspaceData(userId, initialSettings);
 
@@ -94,6 +108,7 @@ export function SettingsClient({
         userId={userId}
         userEmail={userEmail}
         initialSettings={initialSettings}
+        effectivePlan={effectivePlan}
         workspace={workspace}
         telegramFeatureEnabled={telegramFeatureEnabled}
         telegramBotUsername={telegramBotUsername}
@@ -106,6 +121,7 @@ function SettingsBody({
   userId,
   userEmail,
   initialSettings,
+  effectivePlan,
   workspace,
   telegramFeatureEnabled,
   telegramBotUsername,
@@ -113,10 +129,12 @@ function SettingsBody({
   userId: string;
   userEmail: string | null;
   initialSettings: LocalSettings | null;
+  effectivePlan: UserPlan;
   workspace: ReturnType<typeof useWorkspaceData>;
   telegramFeatureEnabled: boolean;
   telegramBotUsername: string | null;
 }) {
+  const canScheduleMonthlyEmail = canUseScheduledMonthlyReportEmail(effectivePlan);
   const { locale, setLocale, t } = useI18n();
   const { theme, setTheme, palette, setPalette, textSize, setTextSize } = useTheme();
   const { preference: motionPreference, setPreference: setMotionPreference } =
@@ -274,7 +292,9 @@ function SettingsBody({
       report_default_tab: reportDefaultTab,
       report_default_range: reportDefaultRange,
       report_visible_charts: reportVisibleCharts,
-      monthly_report_email_enabled: monthlyReportEmailEnabled,
+      monthly_report_email_enabled: canScheduleMonthlyEmail
+        ? monthlyReportEmailEnabled
+        : false,
       monthly_income: monthlyIncome.trim() || null,
       monthly_savings_goal: savingsGoal.trim() || null,
     });
@@ -930,23 +950,39 @@ function SettingsBody({
                 </div>
               </div>
 
-              <label className="flex min-h-11 cursor-pointer items-start gap-2.5 text-xs font-medium">
-                <input
-                  type="checkbox"
-                  checked={monthlyReportEmailEnabled}
-                  onChange={(e) => setMonthlyReportEmailEnabled(e.target.checked)}
-                  data-testid="monthly-report-email-toggle"
-                  className="mt-0.5 size-4 accent-primary"
-                />
-                <span className="space-y-0.5">
-                  <span className="block text-foreground">
-                    {t("reports.settingsMonthlyEmailToggle")}
+              <div className="space-y-2 rounded-2xl border border-border bg-background/60 p-3">
+                <label className="flex min-h-11 cursor-pointer items-start gap-2.5 text-xs font-medium">
+                  <input
+                    type="checkbox"
+                    checked={
+                      canScheduleMonthlyEmail ? monthlyReportEmailEnabled : false
+                    }
+                    disabled={!canScheduleMonthlyEmail}
+                    onChange={(e) => setMonthlyReportEmailEnabled(e.target.checked)}
+                    data-testid="monthly-report-email-toggle"
+                    className="mt-0.5 size-4 accent-primary disabled:opacity-50"
+                  />
+                  <span className="space-y-0.5">
+                    <span className="flex flex-wrap items-center gap-2 text-foreground">
+                      <span>{t("reports.settingsMonthlyEmailToggle")}</span>
+                      {!canScheduleMonthlyEmail && (
+                        <span
+                          data-testid="monthly-report-premium-badge"
+                          className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-2 py-0.5 text-[10px] font-semibold text-muted-foreground"
+                        >
+                          <Lock className="size-3" aria-hidden="true" />
+                          <span>{t("account.plans.premium")}</span>
+                        </span>
+                      )}
+                    </span>
+                    <span className="block text-[11px] font-normal text-muted-foreground">
+                      {canScheduleMonthlyEmail
+                        ? t("reports.settingsMonthlyEmailHint")
+                        : t("settings.monthlyReportPremiumLock")}
+                    </span>
                   </span>
-                  <span className="block text-[11px] font-normal text-muted-foreground">
-                    {t("reports.settingsMonthlyEmailHint")}
-                  </span>
-                </span>
-              </label>
+                </label>
+              </div>
 
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -1194,20 +1230,63 @@ function SettingsBody({
             {t("settings.moreToolsSubtitle")}
           </p>
         </div>
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+          <Link
+            href="/account"
+            aria-label={t("nav.account")}
+            className="flex min-h-11 flex-col justify-between gap-2 rounded-2xl border border-border bg-background p-4 transition-colors hover:bg-muted"
+          >
+            <div className="space-y-1">
+              <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                <UserCog className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                <span>{t("nav.account")}</span>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {t("settings.accountLinkDesc")}
+              </p>
+            </div>
+            <span className="inline-flex w-fit items-center gap-1 rounded-xl border border-border bg-card px-3 py-1 text-xs font-semibold text-foreground">
+              <span>{t("common.openAction")}</span>
+              <ArrowRight className="size-3.5" aria-hidden="true" />
+            </span>
+          </Link>
           <Link
             href="/security"
-            className="flex min-h-11 items-center gap-2.5 rounded-2xl border border-border bg-background px-4 py-3 text-sm font-semibold text-foreground transition-colors hover:bg-muted"
+            aria-label={t("nav.security")}
+            className="flex min-h-11 flex-col justify-between gap-2 rounded-2xl border border-border bg-background p-4 transition-colors hover:bg-muted"
           >
-            <Lock className="size-4 shrink-0 text-primary" aria-hidden="true" />
-            <span>{t("nav.security")}</span>
+            <div className="space-y-1">
+              <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                <Lock className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                <span>{t("nav.security")}</span>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {t("settings.securityLinkDesc")}
+              </p>
+            </div>
+            <span className="inline-flex w-fit items-center gap-1 rounded-xl border border-border bg-card px-3 py-1 text-xs font-semibold text-foreground">
+              <span>{t("common.openAction")}</span>
+              <ArrowRight className="size-3.5" aria-hidden="true" />
+            </span>
           </Link>
           <Link
             href="/household"
-            className="flex min-h-11 items-center gap-2.5 rounded-2xl border border-border bg-background px-4 py-3 text-sm font-semibold text-foreground transition-colors hover:bg-muted"
+            aria-label={t("nav.household")}
+            className="flex min-h-11 flex-col justify-between gap-2 rounded-2xl border border-border bg-background p-4 transition-colors hover:bg-muted"
           >
-            <Users className="size-4 shrink-0 text-primary" aria-hidden="true" />
-            <span>{t("nav.household")}</span>
+            <div className="space-y-1">
+              <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                <Users className="size-4 shrink-0 text-primary" aria-hidden="true" />
+                <span>{t("nav.household")}</span>
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {t("settings.householdLinkDesc")}
+              </p>
+            </div>
+            <span className="inline-flex w-fit items-center gap-1 rounded-xl border border-border bg-card px-3 py-1 text-xs font-semibold text-foreground">
+              <span>{t("common.openAction")}</span>
+              <ArrowRight className="size-3.5" aria-hidden="true" />
+            </span>
           </Link>
         </div>
       </section>

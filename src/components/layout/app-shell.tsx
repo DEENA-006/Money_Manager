@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
+  Activity,
   AlertCircle,
   ArrowLeftRight,
   BarChart3,
@@ -38,6 +39,7 @@ import {
   Sun,
   Target,
   Type,
+  UserCog,
   Users,
   Wallet,
   WifiOff,
@@ -55,6 +57,7 @@ import {
   type ThemePreference,
 } from "@/components/providers/theme-provider";
 import { SyncProvider, useSync } from "@/components/providers/sync-provider";
+import { useAccountStatus } from "@/components/account/account-status-context";
 import { useAppLockInitial } from "@/components/security/app-lock-context";
 import { AppLockGate } from "@/components/security/app-lock-gate";
 import { BrandLogoMark } from "@/components/illustrations/moneymate-illustrations";
@@ -806,11 +809,23 @@ const NotificationBellMenu = React.memo(function NotificationBellMenu({
 const MemoMainContent = React.memo(function MemoMainContent({
   isOnline,
   offlineBanner,
+  deletionScheduledFor,
+  deletionBannerText,
+  deletionCancelLabel,
+  deletionReviewLabel,
+  cancellingDeletion,
+  onCancelDeletion,
   wideLayout,
   children,
 }: {
   isOnline: boolean;
   offlineBanner: string;
+  deletionScheduledFor: string | null;
+  deletionBannerText: string;
+  deletionCancelLabel: string;
+  deletionReviewLabel: string;
+  cancellingDeletion: boolean;
+  onCancelDeletion: () => void;
   wideLayout?: boolean;
   children: React.ReactNode;
 }) {
@@ -822,6 +837,30 @@ const MemoMainContent = React.memo(function MemoMainContent({
           className="border-b border-warning/30 bg-warning-muted px-4 py-2 text-center text-xs font-medium text-warning"
         >
           {offlineBanner}
+        </div>
+      )}
+      {deletionScheduledFor && (
+        <div
+          role="status"
+          data-testid="deletion-grace-banner"
+          className="flex flex-wrap items-center justify-center gap-2 border-b border-destructive/30 bg-expense-muted px-4 py-2.5 text-xs font-medium text-expense"
+        >
+          <span>{deletionBannerText}</span>
+          <button
+            type="button"
+            disabled={cancellingDeletion}
+            onClick={onCancelDeletion}
+            data-testid="banner-cancel-deletion-btn"
+            className="min-h-8 cursor-pointer rounded-lg border border-border bg-card px-3 text-xs font-semibold text-foreground hover:bg-muted disabled:opacity-60"
+          >
+            {deletionCancelLabel}
+          </button>
+          <Link
+            href="/account#deletion"
+            className="min-h-8 inline-flex items-center rounded-lg px-2 text-xs font-semibold underline"
+          >
+            {deletionReviewLabel}
+          </Link>
         </div>
       )}
       <div
@@ -1058,8 +1097,10 @@ function AppShellInner({
   const { isOnline } = useSync();
 
   const { isOff, isFull } = useMotion();
+  const accountStatus = useAccountStatus();
   const isComingSoonPath = pathname.startsWith("/coming-soon");
   const [comingSoonFeature, setComingSoonFeature] = React.useState<string | null>(null);
+  const [cancellingDeletion, setCancellingDeletion] = React.useState(false);
   const activeFeature = isComingSoonPath ? comingSoonFeature : null;
   const isAuthenticated = Boolean(userId || userEmail);
   const effectiveTimezone = timezone ?? APP_CONFIG.defaultTimezone;
@@ -1238,10 +1279,27 @@ function AppShellInner({
     router.refresh();
   };
 
+  const effectiveDisplayName = accountStatus.displayName ?? displayName;
+  const effectiveAvatarUrl = accountStatus.avatarUrl;
+  const deletionScheduledFor = accountStatus.deletionScheduledFor;
+  const isOwner = accountStatus.isOwner;
+
   const { name: resolvedDisplayName, initials } = deriveDisplayNameAndInitials(
-    displayName,
+    effectiveDisplayName,
     userEmail
   );
+
+  const handleCancelDeletionBanner = React.useCallback(async () => {
+    setCancellingDeletion(true);
+    try {
+      const res = await fetch("/api/account/delete", { method: "DELETE" });
+      if (res.ok) {
+        accountStatus.updateAccountStatus({ deletionScheduledFor: null });
+      }
+    } finally {
+      setCancellingDeletion(false);
+    }
+  }, [accountStatus]);
 
   const handleToggleUserMenu = (triggerEl?: HTMLButtonElement | null) => {
     if (triggerEl) lastUserTriggerRef.current = triggerEl;
@@ -1358,6 +1416,24 @@ function AppShellInner({
                 match: (p) => p.startsWith("/household"),
               },
               {
+                id: "account",
+                href: "/account",
+                label: t("nav.account"),
+                icon: UserCog,
+                match: (p) => p.startsWith("/account"),
+              },
+              ...(isOwner
+                ? [
+                    {
+                      id: "admin",
+                      href: "/admin",
+                      label: t("nav.admin"),
+                      icon: Activity,
+                      match: (p: string) => p.startsWith("/admin"),
+                    },
+                  ]
+                : []),
+              {
                 id: "help",
                 href: "/coming-soon?feature=support",
                 label: t("nav.helpSupport"),
@@ -1388,7 +1464,7 @@ function AppShellInner({
                 match: (p) => p.startsWith("/login") || p.startsWith("/signup"),
               },
             ],
-    [needFullNav, isAuthenticated, t]
+    [needFullNav, isAuthenticated, isOwner, t]
   );
 
   const mobileQuickLinks = React.useMemo<MobileNavItem[]>(
@@ -1674,8 +1750,22 @@ function AppShellInner({
                       onClick={(e) => handleToggleUserMenu(e.currentTarget)}
                       className="mm-squash-press flex min-h-11 cursor-pointer items-center gap-2 rounded-full border border-border bg-background py-1 pl-1.5 pr-3 text-left text-xs font-medium hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
-                      <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">
-                        {isAuthenticated ? initials : "MM"}
+                      <span className="flex size-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary text-xs font-bold text-primary-foreground">
+                        {isAuthenticated && effectiveAvatarUrl ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={effectiveAvatarUrl}
+                            alt=""
+                            width={32}
+                            height={32}
+                            className="size-8 rounded-full object-cover"
+                            referrerPolicy="no-referrer"
+                          />
+                        ) : isAuthenticated ? (
+                          initials
+                        ) : (
+                          "MM"
+                        )}
                       </span>
                       <span className="max-w-32 truncate text-xs font-semibold text-foreground">
                         {isAuthenticated
@@ -1788,6 +1878,34 @@ function AppShellInner({
                         <div className="space-y-1 border-t border-border pt-2">
                           {isAuthenticated && (
                             <Link
+                              href="/account"
+                              prefetch={false}
+                              onClick={() => setUserMenuOpen(false)}
+                              className="flex min-h-11 items-center gap-2 rounded-xl px-2.5 text-xs font-medium text-foreground hover:bg-muted"
+                            >
+                              <UserCog
+                                className="size-4 text-muted-foreground"
+                                aria-hidden="true"
+                              />
+                              <span>{t("nav.account")}</span>
+                            </Link>
+                          )}
+                          {isAuthenticated && isOwner && (
+                            <Link
+                              href="/admin"
+                              prefetch={false}
+                              onClick={() => setUserMenuOpen(false)}
+                              className="flex min-h-11 items-center gap-2 rounded-xl px-2.5 text-xs font-medium text-foreground hover:bg-muted"
+                            >
+                              <Activity
+                                className="size-4 text-muted-foreground"
+                                aria-hidden="true"
+                              />
+                              <span>{t("nav.admin")}</span>
+                            </Link>
+                          )}
+                          {isAuthenticated && (
+                            <Link
                               href="/settings"
                               prefetch={false}
                               onClick={() => setUserMenuOpen(false)}
@@ -1873,9 +1991,23 @@ function AppShellInner({
                 aria-expanded={userMenuOpen}
                 aria-label={t("topbar.userMenuLabel")}
                 onClick={(e) => handleToggleUserMenu(e.currentTarget)}
-                className="mm-squash-press flex size-11 cursor-pointer items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="mm-squash-press flex size-11 cursor-pointer items-center justify-center overflow-hidden rounded-full bg-primary text-xs font-bold text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                {isAuthenticated ? initials : "MM"}
+                {isAuthenticated && effectiveAvatarUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={effectiveAvatarUrl}
+                    alt=""
+                    width={44}
+                    height={44}
+                    className="size-11 rounded-full object-cover"
+                    referrerPolicy="no-referrer"
+                  />
+                ) : isAuthenticated ? (
+                  initials
+                ) : (
+                  "MM"
+                )}
               </button>
             </div>
 
@@ -1946,6 +2078,28 @@ function AppShellInner({
                 <div className="space-y-1 border-t border-border pt-2">
                   {isAuthenticated && (
                     <Link
+                      href="/account"
+                      prefetch={false}
+                      onClick={() => setUserMenuOpen(false)}
+                      className="flex min-h-11 items-center gap-2 rounded-xl px-2.5 text-xs font-medium hover:bg-muted"
+                    >
+                      <UserCog className="size-4" aria-hidden="true" />
+                      <span>{t("nav.account")}</span>
+                    </Link>
+                  )}
+                  {isAuthenticated && isOwner && (
+                    <Link
+                      href="/admin"
+                      prefetch={false}
+                      onClick={() => setUserMenuOpen(false)}
+                      className="flex min-h-11 items-center gap-2 rounded-xl px-2.5 text-xs font-medium hover:bg-muted"
+                    >
+                      <Activity className="size-4" aria-hidden="true" />
+                      <span>{t("nav.admin")}</span>
+                    </Link>
+                  )}
+                  {isAuthenticated && (
+                    <Link
                       href="/settings"
                       prefetch={false}
                       onClick={() => setUserMenuOpen(false)}
@@ -1993,6 +2147,18 @@ function AppShellInner({
           <MemoMainContent
             isOnline={isOnline}
             offlineBanner={t("common.offlineBanner")}
+            deletionScheduledFor={isAuthenticated ? deletionScheduledFor : null}
+            deletionBannerText={
+              deletionScheduledFor
+                ? t("account.deletionBanner", {
+                    date: deletionScheduledFor.slice(0, 10),
+                  })
+                : ""
+            }
+            deletionCancelLabel={t("account.cancelDeletionButton")}
+            deletionReviewLabel={t("account.viewDeletionLink")}
+            cancellingDeletion={cancellingDeletion}
+            onCancelDeletion={() => void handleCancelDeletionBanner()}
             wideLayout={wideLayout}
           >
             {children}

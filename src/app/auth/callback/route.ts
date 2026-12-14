@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import type { EmailOtpType } from "@supabase/supabase-js";
+import { createReauthToken, REAUTH_COOKIE_NAME } from "@/lib/account/reauth";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { createPinResetToken, PIN_RESET_COOKIE_NAME } from "@/lib/security/pin";
 import { authCallbackQuerySchema } from "@/lib/validation/auth";
@@ -35,6 +36,12 @@ export async function GET(request: Request) {
   if (code) {
     const { data, error } = await supabase.auth.exchangeCodeForSession(code);
     if (!error) {
+      if (data.user?.id && data.user.email) {
+        await supabase
+          .from("profiles")
+          .update({ email: data.user.email, updated_at: new Date().toISOString() })
+          .eq("user_id", data.user.id);
+      }
       const res = NextResponse.redirect(`${origin}${nextPath}`);
       if (nextPath.includes("reset_pin=1") && data.user?.id) {
         res.cookies.set(PIN_RESET_COOKIE_NAME, createPinResetToken(data.user.id), {
@@ -44,6 +51,25 @@ export async function GET(request: Request) {
           secure: process.env.NODE_ENV === "production",
           maxAge: 600,
         });
+      }
+      if (
+        data.user?.id &&
+        (nextPath.includes("reauth=1") ||
+          !type ||
+          type === "magiclink" ||
+          type === "email")
+      ) {
+        res.cookies.set(
+          REAUTH_COOKIE_NAME,
+          createReauthToken(data.user.id, "magiclink"),
+          {
+            httpOnly: true,
+            sameSite: "lax",
+            path: "/",
+            secure: process.env.NODE_ENV === "production",
+            maxAge: 600,
+          }
+        );
       }
       return res;
     }
@@ -53,6 +79,12 @@ export async function GET(request: Request) {
       token_hash: tokenHash,
     });
     if (!error) {
+      if (data.user?.id && data.user.email) {
+        await supabase
+          .from("profiles")
+          .update({ email: data.user.email, updated_at: new Date().toISOString() })
+          .eq("user_id", data.user.id);
+      }
       const res = NextResponse.redirect(`${origin}${nextPath}`);
       if (nextPath.includes("reset_pin=1") && data.user?.id) {
         res.cookies.set(PIN_RESET_COOKIE_NAME, createPinResetToken(data.user.id), {
@@ -63,7 +95,43 @@ export async function GET(request: Request) {
           maxAge: 600,
         });
       }
+      if (
+        data.user?.id &&
+        (nextPath.includes("reauth=1") ||
+          type === "magiclink" ||
+          type === "email" ||
+          type === "email_change")
+      ) {
+        res.cookies.set(
+          REAUTH_COOKIE_NAME,
+          createReauthToken(data.user.id, "magiclink"),
+          {
+            httpOnly: true,
+            sameSite: "lax",
+            path: "/",
+            secure: process.env.NODE_ENV === "production",
+            maxAge: 600,
+          }
+        );
+      }
       return res;
+    }
+  }
+
+  // Supabase double-confirm email changes redirect without code/token_hash on step 1 with ?message=
+  if (searchParams.get("message")) {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (user) {
+      if (user.email) {
+        await supabase
+          .from("profiles")
+          .update({ email: user.email, updated_at: new Date().toISOString() })
+          .eq("user_id", user.id);
+      }
+      const sep = nextPath.includes("?") ? "&" : "?";
+      return NextResponse.redirect(`${origin}${nextPath}${sep}email_notice=step1`);
     }
   }
 

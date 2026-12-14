@@ -911,6 +911,15 @@ body {
   visibility: hidden;
 }
 
+/* Prevent background page scrolling while native modal <dialog> is open */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
 /* Defer offscreen layout & paint work on long mobile screens without omitting DOM */
 .mm-cv-auto {
   content-visibility: auto;

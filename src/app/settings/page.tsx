@@ -28,6 +28,7 @@ export default async function SettingsPage() {
       userId={ctx.userId}
       userEmail={ctx.userEmail}
       initialSettings={ctx.settings}
+      userPlan={ctx.plan}
       telegramFeatureEnabled={isTelegramRemindersEnabled()}
       telegramBotUsername={getTelegramBotUsername()}
     />

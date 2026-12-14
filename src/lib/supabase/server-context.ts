@@ -3,6 +3,9 @@ import { redirect } from "next/navigation";
 import { getSupabasePublicEnv } from "@/lib/env";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import type { LocalSettings } from "@/lib/offline/db";
+import { normalizeUserPlan, type UserPlan } from "@/lib/account/plan";
+import { isOwnerUser } from "@/lib/admin/owner";
+import { isRecentAuthSatisfied, REAUTH_COOKIE_NAME } from "@/lib/account/reauth";
 import {
   isAppUnlockTokenValid,
   isPinResetTokenValid,
@@ -21,7 +24,15 @@ export interface AuthenticatedAppContext {
   isConfigured: boolean;
   userId: string | null;
   userEmail: string | null;
+  pendingNewEmail: string | null;
   displayName: string | null;
+  avatarUrl: string | null;
+  plan: UserPlan;
+  deletionRequestedAt: string | null;
+  deletionScheduledFor: string | null;
+  isOwner: boolean;
+  reauthSatisfied: boolean;
+  reauthMethod: "password" | "magiclink" | null;
   settings: LocalSettings | null;
   settingsLoadError: boolean;
   hasHousehold: boolean;
@@ -38,7 +49,15 @@ export async function getAuthenticatedAppContext(options?: {
       isConfigured: false,
       userId: null,
       userEmail: null,
+      pendingNewEmail: null,
       displayName: null,
+      avatarUrl: null,
+      plan: "free",
+      deletionRequestedAt: null,
+      deletionScheduledFor: null,
+      isOwner: false,
+      reauthSatisfied: false,
+      reauthMethod: null,
       settings: null,
       settingsLoadError: false,
       hasHousehold: false,
@@ -53,7 +72,15 @@ export async function getAuthenticatedAppContext(options?: {
       isConfigured: false,
       userId: null,
       userEmail: null,
+      pendingNewEmail: null,
       displayName: null,
+      avatarUrl: null,
+      plan: "free",
+      deletionRequestedAt: null,
+      deletionScheduledFor: null,
+      isOwner: false,
+      reauthSatisfied: false,
+      reauthMethod: null,
       settings: null,
       settingsLoadError: false,
       hasHousehold: false,
@@ -74,7 +101,15 @@ export async function getAuthenticatedAppContext(options?: {
       isConfigured: true,
       userId: null,
       userEmail: null,
+      pendingNewEmail: null,
       displayName: null,
+      avatarUrl: null,
+      plan: "free",
+      deletionRequestedAt: null,
+      deletionScheduledFor: null,
+      isOwner: false,
+      reauthSatisfied: false,
+      reauthMethod: null,
       settings: null,
       settingsLoadError: false,
       hasHousehold: false,
@@ -92,7 +127,9 @@ export async function getAuthenticatedAppContext(options?: {
       .limit(1),
     supabase
       .from("profiles")
-      .select("display_name")
+      .select(
+        "display_name, avatar_path, plan, last_active_date, deletion_requested_at, deletion_scheduled_for"
+      )
       .eq("user_id", user.id)
       .maybeSingle(),
   ]);
@@ -104,7 +141,40 @@ export async function getAuthenticatedAppContext(options?: {
         ? user.user_metadata.name
         : null;
 
-  const displayName = profileRes.data?.display_name ?? metaName ?? null;
+  const displayName =
+    (profileRes.data?.display_name as string | null | undefined) ?? metaName ?? null;
+  const plan = normalizeUserPlan(profileRes.data?.plan as string | null | undefined);
+  const deletionRequestedAt =
+    (profileRes.data?.deletion_requested_at as string | null | undefined) ?? null;
+  const deletionScheduledFor =
+    (profileRes.data?.deletion_scheduled_for as string | null | undefined) ?? null;
+
+  // Touch minimal DAU date column (UTC date only) at most once per day
+  const utcToday = new Date().toISOString().slice(0, 10);
+  if (profileRes.data && profileRes.data.last_active_date !== utcToday) {
+    void Promise.resolve(
+      supabase
+        .from("profiles")
+        .update({ last_active_date: utcToday })
+        .eq("user_id", user.id)
+    ).catch(() => {});
+  }
+
+  let avatarUrl: string | null = null;
+  const avatarPath =
+    typeof profileRes.data?.avatar_path === "string"
+      ? profileRes.data.avatar_path
+      : null;
+  if (avatarPath) {
+    try {
+      const { data: signed } = await supabase.storage
+        .from("avatars")
+        .createSignedUrl(avatarPath, 300);
+      avatarUrl = signed?.signedUrl ?? null;
+    } catch {
+      avatarUrl = null;
+    }
+  }
 
   const row = settingsRes.data;
   const settings: LocalSettings | null = row
@@ -186,11 +256,30 @@ export async function getAuthenticatedAppContext(options?: {
     recentEmailLogin ||
     isPinResetTokenValid(cookieStore.get(PIN_RESET_COOKIE_NAME)?.value, user.id);
 
+  const recentAuth = isRecentAuthSatisfied({
+    userId: user.id,
+    lastSignInAt: user.last_sign_in_at,
+    reauthCookieValue: cookieStore.get(REAUTH_COOKIE_NAME)?.value,
+  });
+  const pendingNewEmail =
+    typeof (user as { new_email?: string | null }).new_email === "string" &&
+    (user as { new_email?: string | null }).new_email !== (user.email ?? null)
+      ? ((user as { new_email?: string | null }).new_email ?? null)
+      : null;
+
   return {
     isConfigured: true,
     userId: user.id,
     userEmail: user.email ?? null,
+    pendingNewEmail,
     displayName,
+    avatarUrl,
+    plan,
+    deletionRequestedAt,
+    deletionScheduledFor,
+    isOwner: isOwnerUser(user),
+    reauthSatisfied: recentAuth.ok,
+    reauthMethod: recentAuth.method,
     settings,
     settingsLoadError: Boolean(settingsRes.error),
     hasHousehold: (hhRes.data?.length ?? 0) > 0,

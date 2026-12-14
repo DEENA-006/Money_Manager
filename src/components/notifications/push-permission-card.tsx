@@ -20,6 +20,7 @@ import {
 } from "@/lib/pwa/install-prompt";
 import {
   describeUserAgent,
+  getCurrentPushEndpointHash,
   subscribeBrowserToPush,
   type PushDeviceSummary,
 } from "@/lib/push/client-subscribe";
@@ -34,6 +35,9 @@ export function PushPermissionCard({ timezone }: PushPermissionCardProps) {
   const bcp47 = LOCALE_LABELS[locale]?.bcp47 ?? "en-US";
 
   const [devices, setDevices] = React.useState<PushDeviceSummary[]>([]);
+  const [currentEndpointHash, setCurrentEndpointHash] = React.useState<string | null>(
+    null
+  );
   const [pushConfigured, setPushConfigured] = React.useState(true);
   const [vapidPublicKey, setVapidPublicKey] = React.useState<string | null>(null);
   const [loadingDevices, setLoadingDevices] = React.useState(true);
@@ -74,13 +78,17 @@ export function PushPermissionCard({ timezone }: PushPermissionCardProps) {
   React.useEffect(() => {
     let active = true;
     const init = async () => {
-      const body = await fetchDevicesPayload();
+      const [body, localHash] = await Promise.all([
+        fetchDevicesPayload(),
+        getCurrentPushEndpointHash(),
+      ]);
       if (!active) return;
       if (body) {
         setDevices(body.devices ?? []);
         setPushConfigured(Boolean(body.pushConfigured));
         setVapidPublicKey(body.vapidPublicKey ?? null);
       }
+      setCurrentEndpointHash(localHash);
       setLoadingDevices(false);
     };
     void init();
@@ -255,34 +263,52 @@ export function PushPermissionCard({ timezone }: PushPermissionCardProps) {
           <p className="text-xs text-muted-foreground">{t("push.devicesEmpty")}</p>
         ) : (
           <ul className="space-y-2" data-testid="push-devices-list">
-            {devices.map((device) => (
-              <li
-                key={device.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2"
-              >
-                <div className="min-w-0">
-                  <p className="truncate text-xs font-semibold text-foreground">
-                    {describeUserAgent(device.user_agent)}
-                  </p>
-                  <p className="text-[11px] text-muted-foreground">
-                    {t("push.lastSeenLabel", {
-                      date: formatDateInTimezone(device.last_seen_at, timezone, bcp47),
-                    })}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  disabled={removingId === device.id}
-                  onClick={() => void handleRemoveDevice(device.id)}
-                  aria-label={t("push.removeDeviceAria")}
-                  data-testid={`remove-push-device-${device.id}`}
-                  className="inline-flex min-h-11 cursor-pointer items-center gap-1 rounded-xl border border-border px-3 text-xs font-medium text-expense hover:bg-expense-muted disabled:opacity-50"
+            {devices.map((device) => {
+              const isThisDevice = Boolean(
+                currentEndpointHash &&
+                device.endpoint_hash &&
+                device.endpoint_hash === currentEndpointHash
+              );
+              return (
+                <li
+                  key={device.id}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-3 py-2"
                 >
-                  <Trash2 className="size-3.5" aria-hidden="true" />
-                  <span>{t("push.removeDevice")}</span>
-                </button>
-              </li>
-            ))}
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <p className="truncate text-xs font-semibold text-foreground">
+                        {describeUserAgent(device.user_agent)}
+                      </p>
+                      {isThisDevice && (
+                        <span className="rounded-full bg-accent px-2 py-0.5 text-[10px] font-semibold text-accent-foreground">
+                          {t("account.thisDeviceBadge")}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-muted-foreground">
+                      {t("push.lastSeenLabel", {
+                        date: formatDateInTimezone(
+                          device.last_seen_at,
+                          timezone,
+                          bcp47
+                        ),
+                      })}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={removingId === device.id}
+                    onClick={() => void handleRemoveDevice(device.id)}
+                    aria-label={t("push.removeDeviceAria")}
+                    data-testid={`remove-push-device-${device.id}`}
+                    className="inline-flex min-h-11 cursor-pointer items-center gap-1 rounded-xl border border-border px-3 text-xs font-medium text-expense hover:bg-expense-muted disabled:opacity-50"
+                  >
+                    <Trash2 className="size-3.5" aria-hidden="true" />
+                    <span>{t("push.removeDevice")}</span>
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         )}
       </div>

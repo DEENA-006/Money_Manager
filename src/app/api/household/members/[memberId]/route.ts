@@ -46,11 +46,19 @@ export async function DELETE(
     );
   }
 
-  const { data: targetProfile } = await supabase
-    .from("profiles")
-    .select("display_name, email")
-    .eq("user_id", targetRow.user_id)
-    .maybeSingle();
+  let targetSummary = targetRow.user_id;
+  const { data: memberProfiles } = await supabase.rpc(
+    "list_household_member_profiles",
+    {
+      p_household_id: myMembership.household_id,
+    }
+  );
+  if (Array.isArray(memberProfiles)) {
+    const match = memberProfiles.find(
+      (p: { user_id?: string }) => p.user_id === targetRow.user_id
+    ) as { display_name?: string | null; email?: string | null } | undefined;
+    targetSummary = match?.display_name || match?.email || targetRow.user_id;
+  }
 
   const { error: deleteErr } = await supabase
     .from("household_members")
@@ -71,7 +79,7 @@ export async function DELETE(
     entity_type: "member",
     entity_id: targetRow.user_id,
     action: "removed",
-    summary: targetProfile?.display_name || targetProfile?.email || targetRow.user_id,
+    summary: targetSummary,
   });
 
   const bundle = await fetchUserHouseholdBundle(supabase, user.id, user.email ?? null);

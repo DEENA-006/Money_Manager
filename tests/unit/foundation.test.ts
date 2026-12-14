@@ -242,6 +242,7 @@ describe("i18n translation files", () => {
       "left",
       "removed",
       "created",
+      "transferred",
     ]) {
       referencedKeys.add(`household.actions.${act}`);
     }

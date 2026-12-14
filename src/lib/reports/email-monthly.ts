@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { APP_CONFIG, type AppLocale } from "@/config/app";
+import { canUseScheduledMonthlyReportEmail } from "@/lib/account/plan";
 import { normalizeLocale, translate } from "@/lib/i18n";
 import { formatCurrency, type NumberFormatMode } from "@/lib/format/currency";
 import { shiftMonthKey } from "@/lib/dashboard/aggregations";
@@ -303,6 +304,17 @@ export async function sendMonthlyReportForUser(params: {
   });
 
   if (!sendRes.ok) {
+    if (dedupe) {
+      try {
+        await supabase.from("notification_delivery_logs").insert({
+          user_id: userId,
+          channel: "email",
+          status: "failed",
+        });
+      } catch {
+        // Non-fatal telemetry log
+      }
+    }
     return {
       sent: false,
       reason: sendRes.statusCode === 503 ? "missing_api_key" : "send_failed",
@@ -322,6 +334,15 @@ export async function sendMonthlyReportForUser(params: {
 
     if (logError && logError.code !== "23505") {
       // Sent successfully; non-unique log insertion errors do not fail the dispatch response
+    }
+    try {
+      await supabase.from("notification_delivery_logs").insert({
+        user_id: userId,
+        channel: "email",
+        status: "sent",
+      });
+    } catch {
+      // Non-fatal telemetry log
     }
   }
 
@@ -386,12 +407,17 @@ export async function runMonthlyReportCron(params: {
           const windowInfo = isMonthlyReportWindowDue(now, row.timezone);
           if (!windowInfo.due) return;
 
-          due += 1;
           const { data: profileRow } = await params.admin
             .from("profiles")
-            .select("email")
+            .select("email, plan")
             .eq("user_id", row.user_id)
             .maybeSingle();
+
+          if (!canUseScheduledMonthlyReportEmail(profileRow?.plan as string | null)) {
+            return;
+          }
+
+          due += 1;
 
           let email =
             profileRow && typeof profileRow.email === "string"

@@ -12,6 +12,7 @@ import { ThemeProvider } from "@/components/providers/theme-provider";
 import { I18nProvider } from "@/components/providers/i18n-provider";
 import { PwaRegister } from "@/components/pwa/pwa-register";
 import { getAuthenticatedAppContext } from "@/lib/supabase/server-context";
+import { AccountStatusProvider } from "@/components/account/account-status-context";
 import { AppLockProvider } from "@/components/security/app-lock-context";
 import "./globals.css";
 
@@ -125,6 +126,13 @@ export default async function RootLayout({
     initialLocked: Boolean(ctx?.initialAppLocked),
     canResetViaReauth: Boolean(ctx?.canResetPinViaReauth),
   };
+  const accountStatusInitial = {
+    displayName: ctx?.displayName ?? null,
+    avatarUrl: ctx?.avatarUrl ?? null,
+    plan: ctx?.plan ?? ("free" as const),
+    deletionScheduledFor: ctx?.deletionScheduledFor ?? null,
+    isOwner: Boolean(ctx?.isOwner),
+  };
 
   return (
     <html
@@ -143,10 +151,12 @@ export default async function RootLayout({
       <body className="min-h-dvh bg-frame text-foreground antialiased">
         <ThemeProvider initialTheme="light" initialPalette="green">
           <I18nProvider initialLocale={initialLocale} initialMessages={initialMessages}>
-            <AppLockProvider value={lockInitial}>
-              <PwaRegister />
-              {children}
-            </AppLockProvider>
+            <AccountStatusProvider value={accountStatusInitial}>
+              <AppLockProvider value={lockInitial}>
+                <PwaRegister />
+                {children}
+              </AppLockProvider>
+            </AccountStatusProvider>
           </I18nProvider>
         </ThemeProvider>
       </body>

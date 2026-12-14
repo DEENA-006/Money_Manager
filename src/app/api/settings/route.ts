@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { canUseScheduledMonthlyReportEmail } from "@/lib/account/plan";
 import { requireAuthenticatedApi } from "@/lib/api/auth";
 import { settingsPatchSchema } from "@/lib/validation/phase1";
 
@@ -51,6 +52,18 @@ export async function PATCH(request: Request) {
       },
       { status: 400 }
     );
+  }
+
+  if (parsed.data.monthly_report_email_enabled === true) {
+    const { data: profileRow } = await supabase
+      .from("profiles")
+      .select("plan")
+      .eq("user_id", user.id)
+      .maybeSingle();
+
+    if (!canUseScheduledMonthlyReportEmail(profileRow?.plan as string | null)) {
+      return NextResponse.json({ error: "plan_premium_required" }, { status: 403 });
+    }
   }
 
   const updatePayload = {
