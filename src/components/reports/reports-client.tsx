@@ -703,7 +703,7 @@ export function ReportsClient({
               className="mt-1 inline-flex items-center gap-1.5 rounded-full border border-border bg-card px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground"
             >
               <Clock className="size-3 text-primary" aria-hidden="true" />
-              <span>
+              <span suppressHydrationWarning>
                 {t("reports.asOfLabel")}: {asOfFormatted}
               </span>
             </p>

@@ -52,12 +52,56 @@ export function PwaRegister() {
     };
 
     let registerTimer: number | null = null;
+    let activeRegistration: ServiceWorkerRegistration | null = null;
+    let hadInitialController = Boolean(navigator.serviceWorker.controller);
+
+    const onControllerChange = () => {
+      if (!hadInitialController) {
+        hadInitialController = true;
+        return;
+      }
+      if (!cancelled) {
+        try {
+          window.sessionStorage.removeItem("mm_sw_warmed");
+        } catch {
+          // Ignore storage restrictions
+        }
+      }
+    };
+    navigator.serviceWorker.addEventListener("controllerchange", onControllerChange);
+
+    const checkForUpdate = () => {
+      if (cancelled || !activeRegistration || !navigator.onLine) return;
+      void activeRegistration.update().catch(() => {});
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        checkForUpdate();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("online", checkForUpdate);
+
     const startRegistration = () => {
       if (cancelled) return;
       navigator.serviceWorker
         .register("/sw.js", { scope: "/", updateViaCache: "none" })
         .then((registration) => {
           if (cancelled) return;
+          activeRegistration = registration;
+          if (registration.waiting) {
+            registration.waiting.postMessage({ type: "SKIP_WAITING" });
+          }
+          registration.addEventListener("updatefound", () => {
+            const nextWorker = registration.installing;
+            if (!nextWorker) return;
+            nextWorker.addEventListener("statechange", () => {
+              if (nextWorker.state === "installed" && registration.waiting) {
+                registration.waiting.postMessage({ type: "SKIP_WAITING" });
+              }
+            });
+          });
           if (registration.active) {
             warmVisitedShell(registration);
           } else if (registration.installing) {
@@ -79,6 +123,12 @@ export function PwaRegister() {
     return () => {
       cancelled = true;
       if (registerTimer !== null) window.clearTimeout(registerTimer);
+      navigator.serviceWorker.removeEventListener(
+        "controllerchange",
+        onControllerChange
+      );
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("online", checkForUpdate);
       cleanupInstallListeners();
     };
   }, []);

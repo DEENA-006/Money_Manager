@@ -11,18 +11,6 @@ import {
   TrendingDown,
   TrendingUp,
 } from "lucide-react";
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  ComposedChart,
-  Legend,
-  Line,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
 import { APP_CONFIG } from "@/config/app";
 import { LOCALE_LABELS } from "@/lib/i18n/config";
 import {
@@ -74,6 +62,7 @@ import { NeedsWantsCard } from "@/components/analytics/needs-wants-card";
 import { MemberFilterBar } from "@/components/household/member-filter-bar";
 import { FloatingAddButton } from "@/components/transactions/floating-add-button";
 import { LazyQuickAddSheet } from "@/components/transactions/lazy-overlays";
+import { ChartViewportGate } from "@/components/charts/chart-viewport-gate";
 import { RollingCurrency } from "@/components/motion/rolling-number";
 import { ScrollSnapCarousel } from "@/components/motion/scroll-snap-carousel";
 import {
@@ -83,6 +72,37 @@ import {
   type OriginRectSnapshot,
 } from "@/lib/motion";
 import { cn } from "@/lib/utils";
+
+const CHART_FALLBACK = (
+  <div
+    aria-hidden="true"
+    className="h-64 min-h-[256px] w-full rounded-2xl bg-muted/45 motion-safe:animate-pulse"
+  />
+);
+
+const AnalyticsWeekBarChartLazy = React.lazy(() =>
+  import("@/components/analytics/analytics-charts").then((m) => ({
+    default: m.AnalyticsWeekBarChart,
+  }))
+);
+
+const AnalyticsMonthDailyChartLazy = React.lazy(() =>
+  import("@/components/analytics/analytics-charts").then((m) => ({
+    default: m.AnalyticsMonthDailyChart,
+  }))
+);
+
+const AnalyticsIncomeVsExpenseChartLazy = React.lazy(() =>
+  import("@/components/analytics/analytics-charts").then((m) => ({
+    default: m.AnalyticsIncomeVsExpenseChart,
+  }))
+);
+
+const AnalyticsSixMonthTrendChartLazy = React.lazy(() =>
+  import("@/components/analytics/analytics-charts").then((m) => ({
+    default: m.AnalyticsSixMonthTrendChart,
+  }))
+);
 
 export interface AnalyticsClientProps {
   userId: string;
@@ -95,6 +115,7 @@ export interface AnalyticsClientProps {
   initialShortcuts?: LocalShortcut[];
   initialSummaries?: LocalSummaryCache | null;
   initialTodayDate?: string;
+  deferInitialSync?: boolean;
 }
 
 function MomArrowCell({ change }: { change: MonthOverMonthChange }) {
@@ -137,6 +158,7 @@ export function AnalyticsClient({
   initialShortcuts = [],
   initialSummaries = null,
   initialTodayDate,
+  deferInitialSync = false,
 }: AnalyticsClientProps) {
   const { locale, t } = useI18n();
   const { isOnline } = useSync();
@@ -144,7 +166,12 @@ export function AnalyticsClient({
   const bcp47 = LOCALE_LABELS[locale]?.bcp47 ?? "en-US";
   const uid = React.useId().replace(/:/g, "");
 
-  const workspace = useWorkspaceData(userId, initialSettings, initialSummaries);
+  const workspace = useWorkspaceData(userId, initialSettings, initialSummaries, null, {
+    categories: initialCategories,
+    shortcuts: initialShortcuts,
+    transactions: initialTransactions,
+    deferSync: deferInitialSync,
+  });
   const [sheetOpen, setSheetOpen] = React.useState(false);
   const [sheetMounted, setSheetMounted] = React.useState(false);
   const [sheetOriginRect, setSheetOriginRect] =
@@ -819,98 +846,17 @@ export function AnalyticsClient({
                     aria-label={t("analytics.weekDailyBarsTitle")}
                     className="h-64 min-h-[256px] w-full min-w-0"
                   >
-                    <ResponsiveContainer
-                      width="100%"
-                      height={256}
-                      minWidth={0}
-                      initialDimension={{ width: 320, height: 256 }}
-                    >
-                      <BarChart
-                        data={dailySeries}
-                        margin={{ top: 10, right: 8, left: -12, bottom: 0 }}
-                      >
-                        <defs>
-                          <pattern
-                            id={`week-exp-pat-${uid}`}
-                            width="8"
-                            height="8"
-                            patternUnits="userSpaceOnUse"
-                            patternTransform="rotate(45)"
-                          >
-                            <rect width="8" height="8" fill="var(--chart-5)" />
-                            <line
-                              x1="0"
-                              y1="0"
-                              x2="0"
-                              y2="8"
-                              stroke="var(--card)"
-                              strokeOpacity="0.4"
-                              strokeWidth="2"
-                            />
-                          </pattern>
-                        </defs>
-                        <CartesianGrid
-                          stroke="var(--border)"
-                          strokeDasharray="3 3"
-                          vertical={false}
+                    <ChartViewportGate minHeight={256} deferUntilActive>
+                      <React.Suspense fallback={CHART_FALLBACK}>
+                        <AnalyticsWeekBarChartLazy
+                          dailySeries={dailySeries}
+                          currency={currency}
+                          numberFormat={numberFormat}
+                          locale={locale}
+                          uid={uid}
                         />
-                        <XAxis
-                          dataKey="dayLabel"
-                          tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
-                          axisLine={false}
-                          tickLine={false}
-                        />
-                        <YAxis
-                          tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
-                          axisLine={false}
-                          tickLine={false}
-                        />
-                        <Tooltip
-                          content={({ active, payload }) => {
-                            if (!active || !payload?.length) return null;
-                            const pt = payload[0]?.payload as
-                              DailyInOutPoint | undefined;
-                            if (!pt) return null;
-                            return (
-                              <div className="rounded-xl border border-border bg-card px-3 py-2 text-xs shadow-md">
-                                <p className="font-semibold text-foreground">
-                                  {pt.dayLabel}
-                                </p>
-                                <p className="font-mono text-income">
-                                  {t("add.income")}:{" "}
-                                  {formatCurrency(pt.incomeDecimal, {
-                                    currency,
-                                    numberFormat,
-                                    locale,
-                                  })}
-                                </p>
-                                <p className="font-mono text-expense">
-                                  {t("add.expense")}:{" "}
-                                  {formatCurrency(pt.expenseDecimal, {
-                                    currency,
-                                    numberFormat,
-                                    locale,
-                                  })}
-                                </p>
-                              </div>
-                            );
-                          }}
-                        />
-                        <Legend />
-                        <Bar
-                          name={t("add.income")}
-                          dataKey="incomeNumber"
-                          fill="var(--chart-1)"
-                          radius={[6, 6, 0, 0]}
-                        />
-                        <Bar
-                          name={t("add.expense")}
-                          dataKey="expenseNumber"
-                          fill={`url(#week-exp-pat-${uid})`}
-                          radius={[6, 6, 0, 0]}
-                        />
-                      </BarChart>
-                    </ResponsiveContainer>
+                      </React.Suspense>
+                    </ChartViewportGate>
                     <table className="sr-only">
                       <caption>{t("analytics.weekDailyBarsTitle")}</caption>
                       <tbody>
@@ -1044,99 +990,17 @@ export function AnalyticsClient({
                     aria-label={t("analytics.monthDailyBarsTitle")}
                     className="h-64 min-h-[256px] w-full min-w-0"
                   >
-                    <ResponsiveContainer
-                      width="100%"
-                      height={256}
-                      minWidth={0}
-                      initialDimension={{ width: 320, height: 256 }}
-                    >
-                      <BarChart
-                        data={dailySeries}
-                        margin={{ top: 10, right: 8, left: -12, bottom: 0 }}
-                      >
-                        <defs>
-                          <pattern
-                            id={`month-exp-pat-${uid}`}
-                            width="8"
-                            height="8"
-                            patternUnits="userSpaceOnUse"
-                            patternTransform="rotate(45)"
-                          >
-                            <rect width="8" height="8" fill="var(--chart-5)" />
-                            <line
-                              x1="0"
-                              y1="0"
-                              x2="0"
-                              y2="8"
-                              stroke="var(--card)"
-                              strokeOpacity="0.4"
-                              strokeWidth="2"
-                            />
-                          </pattern>
-                        </defs>
-                        <CartesianGrid
-                          stroke="var(--border)"
-                          strokeDasharray="3 3"
-                          vertical={false}
+                    <ChartViewportGate minHeight={256} deferUntilActive>
+                      <React.Suspense fallback={CHART_FALLBACK}>
+                        <AnalyticsMonthDailyChartLazy
+                          dailySeries={dailySeries}
+                          currency={currency}
+                          numberFormat={numberFormat}
+                          locale={locale}
+                          uid={uid}
                         />
-                        <XAxis
-                          dataKey="dayLabel"
-                          minTickGap={18}
-                          tick={{ fill: "var(--muted-foreground)", fontSize: 10 }}
-                          axisLine={false}
-                          tickLine={false}
-                        />
-                        <YAxis
-                          tick={{ fill: "var(--muted-foreground)", fontSize: 10 }}
-                          axisLine={false}
-                          tickLine={false}
-                        />
-                        <Tooltip
-                          content={({ active, payload }) => {
-                            if (!active || !payload?.length) return null;
-                            const pt = payload[0]?.payload as
-                              DailyInOutPoint | undefined;
-                            if (!pt) return null;
-                            return (
-                              <div className="rounded-xl border border-border bg-card px-3 py-2 text-xs shadow-md">
-                                <p className="font-semibold text-foreground">
-                                  {pt.dayLabel}
-                                </p>
-                                <p className="font-mono text-income">
-                                  {t("add.income")}:{" "}
-                                  {formatCurrency(pt.incomeDecimal, {
-                                    currency,
-                                    numberFormat,
-                                    locale,
-                                  })}
-                                </p>
-                                <p className="font-mono text-expense">
-                                  {t("add.expense")}:{" "}
-                                  {formatCurrency(pt.expenseDecimal, {
-                                    currency,
-                                    numberFormat,
-                                    locale,
-                                  })}
-                                </p>
-                              </div>
-                            );
-                          }}
-                        />
-                        <Legend />
-                        <Bar
-                          name={t("add.income")}
-                          dataKey="incomeNumber"
-                          fill="var(--chart-1)"
-                          radius={[4, 4, 0, 0]}
-                        />
-                        <Bar
-                          name={t("add.expense")}
-                          dataKey="expenseNumber"
-                          fill={`url(#month-exp-pat-${uid})`}
-                          radius={[4, 4, 0, 0]}
-                        />
-                      </BarChart>
-                    </ResponsiveContainer>
+                      </React.Suspense>
+                    </ChartViewportGate>
                   </div>
                 )}
               </WidgetCard>
@@ -1155,79 +1019,17 @@ export function AnalyticsClient({
                     aria-label={t("analytics.incomeVsExpenseTitle")}
                     className="h-64 min-h-[256px] w-full min-w-0"
                   >
-                    <ResponsiveContainer
-                      width="100%"
-                      height={256}
-                      minWidth={0}
-                      initialDimension={{ width: 320, height: 256 }}
-                    >
-                      <BarChart
-                        data={incomeVsExpenseBars}
-                        margin={{ top: 10, right: 16, left: -12, bottom: 0 }}
-                      >
-                        <defs>
-                          <pattern
-                            id={`analytics-exp-pat-${uid}`}
-                            width="8"
-                            height="8"
-                            patternUnits="userSpaceOnUse"
-                            patternTransform="rotate(45)"
-                          >
-                            <rect width="8" height="8" fill="var(--chart-5)" />
-                            <line
-                              x1="0"
-                              y1="0"
-                              x2="0"
-                              y2="8"
-                              stroke="var(--card)"
-                              strokeOpacity="0.4"
-                              strokeWidth="2"
-                            />
-                          </pattern>
-                        </defs>
-                        <CartesianGrid
-                          stroke="var(--border)"
-                          strokeDasharray="3 3"
-                          vertical={false}
+                    <ChartViewportGate minHeight={256} deferUntilActive>
+                      <React.Suspense fallback={CHART_FALLBACK}>
+                        <AnalyticsIncomeVsExpenseChartLazy
+                          data={incomeVsExpenseBars}
+                          currency={currency}
+                          numberFormat={numberFormat}
+                          locale={locale}
+                          uid={uid}
                         />
-                        <XAxis
-                          dataKey="label"
-                          tick={{ fill: "var(--muted-foreground)", fontSize: 12 }}
-                          axisLine={false}
-                          tickLine={false}
-                        />
-                        <YAxis
-                          tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
-                          axisLine={false}
-                          tickLine={false}
-                        />
-                        <Tooltip
-                          content={({ active, payload }) => {
-                            if (!active || !payload?.length) return null;
-                            const item = payload[0]?.payload as
-                              { label: string; amountDecimal: string } | undefined;
-                            if (!item) return null;
-                            return (
-                              <div className="rounded-xl border border-border bg-card px-3 py-1.5 text-xs shadow-md">
-                                <p className="font-semibold">{item.label}</p>
-                                <p className="font-mono font-semibold text-primary">
-                                  {formatCurrency(item.amountDecimal, {
-                                    currency,
-                                    numberFormat,
-                                    locale,
-                                  })}
-                                </p>
-                              </div>
-                            );
-                          }}
-                        />
-                        <Bar
-                          dataKey="valueNumber"
-                          radius={[8, 8, 0, 0]}
-                          maxBarSize={72}
-                        />
-                      </BarChart>
-                    </ResponsiveContainer>
+                      </React.Suspense>
+                    </ChartViewportGate>
                   </div>
                 )}
               </WidgetCard>
@@ -1306,118 +1108,17 @@ export function AnalyticsClient({
                   aria-label={t("analytics.sixMonthTrendTitle")}
                   className="h-64 min-h-[256px] w-full min-w-0"
                 >
-                  <ResponsiveContainer
-                    width="100%"
-                    height={256}
-                    minWidth={0}
-                    initialDimension={{ width: 320, height: 256 }}
-                  >
-                    <ComposedChart
-                      data={sixMonthSeries.map((p) => ({
-                        ...p,
-                        incomeNum: Number(p.incomeDecimal),
-                        expenseNum: Number(p.expenseDecimal),
-                      }))}
-                      margin={{ top: 10, right: 8, left: -12, bottom: 0 }}
-                    >
-                      <defs>
-                        <pattern
-                          id={`trend-exp-pat-${uid}`}
-                          width="8"
-                          height="8"
-                          patternUnits="userSpaceOnUse"
-                          patternTransform="rotate(45)"
-                        >
-                          <rect width="8" height="8" fill="var(--chart-5)" />
-                          <line
-                            x1="0"
-                            y1="0"
-                            x2="0"
-                            y2="8"
-                            stroke="var(--card)"
-                            strokeOpacity="0.4"
-                            strokeWidth="2"
-                          />
-                        </pattern>
-                      </defs>
-                      <CartesianGrid
-                        stroke="var(--border)"
-                        strokeDasharray="3 3"
-                        vertical={false}
+                  <ChartViewportGate minHeight={256} deferUntilActive>
+                    <React.Suspense fallback={CHART_FALLBACK}>
+                      <AnalyticsSixMonthTrendChartLazy
+                        sixMonthSeries={sixMonthSeries}
+                        currency={currency}
+                        numberFormat={numberFormat}
+                        locale={locale}
+                        uid={uid}
                       />
-                      <XAxis
-                        dataKey="label"
-                        tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
-                        axisLine={false}
-                        tickLine={false}
-                      />
-                      <YAxis
-                        tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
-                        axisLine={false}
-                        tickLine={false}
-                      />
-                      <Tooltip
-                        content={({ active, payload }) => {
-                          if (!active || !payload?.length) return null;
-                          const pt = payload[0]?.payload as
-                            MonthlyBalancePoint | undefined;
-                          if (!pt) return null;
-                          return (
-                            <div className="rounded-xl border border-border bg-card px-3 py-2 text-xs shadow-md">
-                              <p className="font-semibold text-foreground">
-                                {pt.label}
-                              </p>
-                              <p className="font-mono text-income">
-                                {t("add.income")}:{" "}
-                                {formatCurrency(pt.incomeDecimal, {
-                                  currency,
-                                  numberFormat,
-                                  locale,
-                                })}
-                              </p>
-                              <p className="font-mono text-expense">
-                                {t("add.expense")}:{" "}
-                                {formatCurrency(pt.expenseDecimal, {
-                                  currency,
-                                  numberFormat,
-                                  locale,
-                                })}
-                              </p>
-                              <p className="font-mono font-semibold text-primary">
-                                {t("analytics.balanceLabel")}:{" "}
-                                {formatCurrency(pt.netDecimal, {
-                                  currency,
-                                  numberFormat,
-                                  locale,
-                                })}
-                              </p>
-                            </div>
-                          );
-                        }}
-                      />
-                      <Legend />
-                      <Bar
-                        name={t("add.income")}
-                        dataKey="incomeNum"
-                        fill="var(--chart-1)"
-                        radius={[4, 4, 0, 0]}
-                      />
-                      <Bar
-                        name={t("add.expense")}
-                        dataKey="expenseNum"
-                        fill={`url(#trend-exp-pat-${uid})`}
-                        radius={[4, 4, 0, 0]}
-                      />
-                      <Line
-                        type="monotone"
-                        name={t("analytics.balanceLabel")}
-                        dataKey="valueNumber"
-                        stroke="var(--chart-2)"
-                        strokeWidth={2.5}
-                        dot={{ r: 3.5 }}
-                      />
-                    </ComposedChart>
-                  </ResponsiveContainer>
+                    </React.Suspense>
+                  </ChartViewportGate>
                 </div>
               )}
             </WidgetCard>

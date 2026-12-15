@@ -71,6 +71,7 @@ export default async function AnalyticsPage() {
       initialShortcuts={initialShortcuts}
       initialSummaries={initialSummaries}
       initialTodayDate={todayDate}
+      deferInitialSync={!ctx.hasHousehold}
     />
   );
 }

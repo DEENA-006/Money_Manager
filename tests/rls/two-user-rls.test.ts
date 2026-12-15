@@ -184,6 +184,10 @@ describe("Two-user PostgreSQL Row Level Security verification (Phase 1 Core Logg
       path.resolve(process.cwd(), "supabase/migrations/0013_phase9a_hardening.sql"),
       "utf8"
     );
+    const sql14 = fs.readFileSync(
+      path.resolve(process.cwd(), "supabase/migrations/0014_phase9b_indexes.sql"),
+      "utf8"
+    );
     await db.exec(sql1);
     await db.exec(sql2);
     await db.exec(sql3);
@@ -197,6 +201,7 @@ describe("Two-user PostgreSQL Row Level Security verification (Phase 1 Core Logg
     await db.exec(sql11);
     await db.exec(sql12);
     await db.exec(sql13);
+    await db.exec(sql14);
 
     await db.query(
       "INSERT INTO auth.users (id, email) VALUES ($1, $2), ($3, $4), ($5, $6)",
@@ -1891,5 +1896,21 @@ describe("Two-user PostgreSQL Row Level Security verification (Phase 1 Core Logg
       );
       expect(rows).toHaveLength(0);
     });
+
+    const { rows: idxRows } = await db.query<{ indexname: string }>(
+      `SELECT indexname FROM pg_indexes WHERE schemaname = 'public' AND indexname = ANY($1::text[])`,
+      [
+        [
+          "idx_transactions_user_updated_at",
+          "idx_household_invitations_hh_status",
+          "idx_notifications_user_unread_created",
+        ],
+      ]
+    );
+    expect(idxRows.map((r) => r.indexname).sort()).toEqual([
+      "idx_household_invitations_hh_status",
+      "idx_notifications_user_unread_created",
+      "idx_transactions_user_updated_at",
+    ]);
   });
 });

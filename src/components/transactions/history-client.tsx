@@ -11,7 +11,12 @@ import {
   filterTransactionsByMember,
   type MemberFilterValue,
 } from "@/lib/dashboard/aggregations";
-import type { LocalSettings, LocalTransaction } from "@/lib/offline/db";
+import type {
+  LocalCategory,
+  LocalSettings,
+  LocalShortcut,
+  LocalTransaction,
+} from "@/lib/offline/db";
 import {
   saveTransactionOfflineFirst,
   updateOrDeleteTransactionOfflineFirst,
@@ -49,6 +54,13 @@ export function HistoryClient({
   initialStartDate = "",
   initialEndDate = "",
   initialMemberId = "all",
+  initialTransactions = [],
+  initialHasMore = false,
+  initialSummary = null,
+  initialCategories = [],
+  initialShortcuts = [],
+  initialPreloaded = false,
+  deferInitialSync = false,
 }: {
   userId: string;
   userEmail: string | null;
@@ -59,8 +71,25 @@ export function HistoryClient({
   initialStartDate?: string;
   initialEndDate?: string;
   initialMemberId?: MemberFilterValue;
+  initialTransactions?: LocalTransaction[];
+  initialHasMore?: boolean;
+  initialSummary?: {
+    income: string;
+    expense: string;
+    net: string;
+    count: number;
+  } | null;
+  initialCategories?: LocalCategory[];
+  initialShortcuts?: LocalShortcut[];
+  initialPreloaded?: boolean;
+  deferInitialSync?: boolean;
 }) {
-  const workspace = useWorkspaceData(userId, initialSettings);
+  const workspace = useWorkspaceData(userId, initialSettings, null, null, {
+    categories: initialCategories,
+    shortcuts: initialShortcuts,
+    transactions: initialTransactions,
+    deferSync: deferInitialSync,
+  });
 
   return (
     <AppShell
@@ -78,6 +107,10 @@ export function HistoryClient({
         initialStartDate={initialStartDate}
         initialEndDate={initialEndDate}
         initialMemberId={initialMemberId}
+        initialTransactions={initialTransactions}
+        initialHasMore={initialHasMore}
+        initialSummary={initialSummary}
+        initialPreloaded={initialPreloaded}
       />
     </AppShell>
   );
@@ -91,6 +124,10 @@ function HistoryBody({
   initialStartDate = "",
   initialEndDate = "",
   initialMemberId = "all",
+  initialTransactions = [],
+  initialHasMore = false,
+  initialSummary = null,
+  initialPreloaded = false,
 }: {
   userId: string;
   hasHousehold: boolean;
@@ -99,10 +136,24 @@ function HistoryBody({
   initialStartDate?: string;
   initialEndDate?: string;
   initialMemberId?: MemberFilterValue;
+  initialTransactions?: LocalTransaction[];
+  initialHasMore?: boolean;
+  initialSummary?: {
+    income: string;
+    expense: string;
+    net: string;
+    count: number;
+  } | null;
+  initialPreloaded?: boolean;
 }) {
   const { locale, t } = useI18n();
   const { mode: motionMode } = useMotion();
-  const { isOnline, refreshSyncState, syncNow } = useSync();
+  const {
+    isOnline,
+    pendingCount: syncPendingCount,
+    refreshSyncState,
+    syncNow,
+  } = useSync();
   const pendingDeletedIdsRef = React.useRef<Set<string>>(new Set());
 
   const timezone = workspace.settings?.timezone ?? APP_CONFIG.defaultTimezone;
@@ -131,7 +182,7 @@ function HistoryBody({
     expense: string;
     net: string;
     count: number;
-  } | null>(null);
+  } | null>(initialSummary);
 
   const memberNameById = React.useMemo(
     () =>
@@ -144,11 +195,16 @@ function HistoryBody({
     [workspace.householdMembers, t]
   );
 
-  const [items, setItems] = React.useState<LocalTransaction[]>([]);
-  const [offset, setOffset] = React.useState(0);
-  const [hasMore, setHasMore] = React.useState(false);
-  const [loadingPage, setLoadingPage] = React.useState(true);
+  const [items, setItems] = React.useState<LocalTransaction[]>(initialTransactions);
+  const [offset, setOffset] = React.useState(initialTransactions.length);
+  const [hasMore, setHasMore] = React.useState(initialHasMore);
+  const [loadingPage, setLoadingPage] = React.useState(!initialPreloaded);
   const [loadError, setLoadError] = React.useState(false);
+  const skipInitialFetchRef = React.useRef(initialPreloaded);
+  const workspaceTxRef = React.useRef(workspace.transactions);
+  React.useEffect(() => {
+    workspaceTxRef.current = workspace.transactions;
+  }, [workspace.transactions]);
   const [editingTx, setEditingTx] = React.useState<LocalTransaction | null>(null);
   const [activeTransitionTxId, setActiveTransitionTxId] = React.useState<string | null>(
     null
@@ -264,7 +320,7 @@ function HistoryBody({
       setLoadError(false);
 
       if (!isOnline) {
-        const filtered = filterLocalTransactions(workspace.transactions);
+        const filtered = filterLocalTransactions(workspaceTxRef.current);
         const slice = filtered.slice(nextOffset, nextOffset + PAGE_SIZE);
         setItems((prev) => (replace ? slice : [...prev, ...slice]));
         setOffset(nextOffset + slice.length);
@@ -312,7 +368,7 @@ function HistoryBody({
         setHasMore(body.hasMore);
       } catch {
         // Fallback to Dexie cached rows on network error
-        const filtered = filterLocalTransactions(workspace.transactions);
+        const filtered = filterLocalTransactions(workspaceTxRef.current);
         if (filtered.length > 0) {
           const slice = filtered.slice(nextOffset, nextOffset + PAGE_SIZE);
           setItems((prev) => (replace ? slice : [...prev, ...slice]));
@@ -335,16 +391,105 @@ function HistoryBody({
       needWant,
       memberFilter,
       filterLocalTransactions,
-      workspace.transactions,
     ]
   );
 
   React.useEffect(() => {
+    if (skipInitialFetchRef.current && isOnline && syncPendingCount === 0) {
+      skipInitialFetchRef.current = false;
+      return;
+    }
+    skipInitialFetchRef.current = false;
     const timer = window.setTimeout(() => {
       void fetchHistoryPage(0, true);
     }, 180);
     return () => window.clearTimeout(timer);
-  }, [fetchHistoryPage]);
+  }, [fetchHistoryPage, isOnline, syncPendingCount]);
+
+  // Keep preloaded history synchronized after background outbox flushes or local IndexedDB additions.
+  const prevSyncPendingRef = React.useRef(syncPendingCount);
+  React.useEffect(() => {
+    if (!isOnline) {
+      prevSyncPendingRef.current = syncPendingCount;
+      return;
+    }
+    const pendingDropped =
+      prevSyncPendingRef.current > 0 && syncPendingCount < prevSyncPendingRef.current;
+    prevSyncPendingRef.current = syncPendingCount;
+    if (pendingDropped) {
+      void fetchHistoryPage(0, true);
+    }
+  }, [fetchHistoryPage, isOnline, syncPendingCount]);
+
+  React.useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onSynced = () => {
+      if (isOnline) {
+        void fetchHistoryPage(0, true);
+      }
+    };
+    window.addEventListener("mm:notifications-refresh", onSynced);
+    return () => {
+      window.removeEventListener("mm:notifications-refresh", onSynced);
+    };
+  }, [fetchHistoryPage, isOnline]);
+
+  const reconciledLocalIdsRef = React.useRef<Set<string>>(new Set());
+  React.useEffect(() => {
+    if (workspace.transactions.length === 0) return;
+    const localMatching = filterLocalTransactions(workspace.transactions);
+    const newestLocal = localMatching[0];
+    if (!newestLocal) return;
+    const alreadyDisplayed = items.some(
+      (row) =>
+        row.id === newestLocal.id ||
+        (newestLocal.client_tx_id && row.client_tx_id === newestLocal.client_tx_id)
+    );
+    if (
+      alreadyDisplayed ||
+      pendingDeletedIdsRef.current.has(newestLocal.id) ||
+      reconciledLocalIdsRef.current.has(newestLocal.id)
+    ) {
+      return;
+    }
+    reconciledLocalIdsRef.current.add(newestLocal.id);
+    if (!isOnline || syncPendingCount > 0) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void fetchHistoryPage(0, true);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [
+    fetchHistoryPage,
+    filterLocalTransactions,
+    isOnline,
+    items,
+    syncPendingCount,
+    workspace.transactions,
+  ]);
+
+  const displayedItems = React.useMemo(() => {
+    if (!isOnline || syncPendingCount > 0) {
+      const localMatching = filterLocalTransactions(workspace.transactions);
+      const pendingExtras = localMatching.filter(
+        (localTx) =>
+          !items.some(
+            (row) =>
+              row.id === localTx.id ||
+              (localTx.client_tx_id && row.client_tx_id === localTx.client_tx_id)
+          )
+      );
+      return pendingExtras.length > 0 ? [...pendingExtras, ...items] : items;
+    }
+    return items;
+  }, [
+    filterLocalTransactions,
+    isOnline,
+    items,
+    syncPendingCount,
+    workspace.transactions,
+  ]);
 
   // Infinite scroll IntersectionObserver
   React.useEffect(() => {
@@ -685,9 +830,9 @@ function HistoryBody({
             <span>{t("common.retry")}</span>
           </button>
         </div>
-      ) : loadingPage && items.length === 0 ? (
+      ) : loadingPage && displayedItems.length === 0 ? (
         <HistorySkeleton compact />
-      ) : items.length === 0 ? (
+      ) : displayedItems.length === 0 ? (
         <div className="rounded-3xl border border-dashed border-border bg-card/70 p-6 text-center">
           <p className="text-sm font-semibold">{t("history.emptyTitle")}</p>
           <p className="mt-1 text-xs text-muted-foreground">{t("history.emptyBody")}</p>
@@ -695,7 +840,7 @@ function HistoryBody({
       ) : (
         <>
           <ul className="divide-y divide-border rounded-3xl border border-border bg-card">
-            {items.map((tx, idx) => (
+            {displayedItems.map((tx, idx) => (
               <TransactionItemRow
                 key={tx.id}
                 transaction={tx}

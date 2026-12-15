@@ -341,13 +341,27 @@ function SettingsBody({
         <h1 className="font-display text-2xl font-bold tracking-tight">
           {t("settings.title")}
         </h1>
-        <Link
-          href="/privacy"
-          className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-border bg-card px-3.5 text-xs font-medium hover:bg-muted"
-        >
-          <ShieldCheck className="size-4 text-primary" aria-hidden="true" />
-          <span>{t("common.privacyPolicy")}</span>
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/help"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-border bg-card px-3.5 text-xs font-medium hover:bg-muted"
+          >
+            <span>{t("nav.helpSupport")}</span>
+          </Link>
+          <Link
+            href="/privacy"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-border bg-card px-3.5 text-xs font-medium hover:bg-muted"
+          >
+            <ShieldCheck className="size-4 text-primary" aria-hidden="true" />
+            <span>{t("common.privacyPolicy")}</span>
+          </Link>
+          <Link
+            href="/terms"
+            className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-border bg-card px-3.5 text-xs font-medium hover:bg-muted"
+          >
+            <span>{t("common.termsOfService")}</span>
+          </Link>
+        </div>
       </div>
 
       <form

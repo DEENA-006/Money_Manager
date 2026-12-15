@@ -1,6 +1,6 @@
-/* Money Manager Service Worker (Phase 2: Offline Shell, Visited Routes & Web Push) */
+/* Money Manager Service Worker (Offline Shell, Visited Routes, Deploy Updates & Web Push) */
 
-const CACHE_VERSION = "mm-v2";
+const CACHE_VERSION = "mm-v3";
 const SHELL_CACHE = `mm-shell-${CACHE_VERSION}`;
 const ASSET_CACHE = `mm-assets-${CACHE_VERSION}`;
 const PAGE_CACHE = `mm-pages-${CACHE_VERSION}`;
@@ -14,6 +14,9 @@ const PRECACHE_SHELL_URLS = [
   "/icon.svg",
   "/images/dashboard-hero.jpg",
   "/install",
+  "/help",
+  "/privacy",
+  "/terms",
   "/login",
 ];
 
@@ -143,11 +146,16 @@ async function handleDocumentNavigate(request, url) {
   }
 }
 
-async function handleStaticAsset(request) {
+async function handleStaticAsset(request, url) {
   const assetCache = await caches.open(ASSET_CACHE);
   const shellCache = await caches.open(SHELL_CACHE);
 
+  const isHashedNextAsset = url.pathname.startsWith("/_next/static/");
   const cached = (await assetCache.match(request)) || (await shellCache.match(request));
+  if (cached && isHashedNextAsset) {
+    return cached;
+  }
+
   const fetchPromise = fetch(request)
     .then(async (response) => {
       if (isCacheableResponse(response)) {
@@ -198,7 +206,7 @@ self.addEventListener("fetch", (event) => {
   }
 
   if (isStaticAssetRequest(url, request)) {
-    event.respondWith(handleStaticAsset(request));
+    event.respondWith(handleStaticAsset(request, url));
     return;
   }
 

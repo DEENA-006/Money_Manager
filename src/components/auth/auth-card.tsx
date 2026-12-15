@@ -426,6 +426,13 @@ export function AuthCard({
                 className="inline-flex min-h-11 items-center font-medium text-foreground underline underline-offset-4 hover:text-primary"
               >
                 {t("auth.privacyLinkText")}
+              </Link>{" "}
+              {t("auth.termsAndSeparator")}{" "}
+              <Link
+                href="/terms"
+                className="inline-flex min-h-11 items-center font-medium text-foreground underline underline-offset-4 hover:text-primary"
+              >
+                {t("auth.termsLinkText")}
               </Link>
             </p>
           </div>

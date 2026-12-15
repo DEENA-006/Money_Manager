@@ -830,7 +830,11 @@ const MemoMainContent = React.memo(function MemoMainContent({
   children: React.ReactNode;
 }) {
   return (
-    <main className="no-scrollbar min-w-0 flex-1 pb-24 md:pb-8 lg:overflow-y-auto lg:overscroll-contain">
+    <main
+      id="main-content"
+      tabIndex={-1}
+      className="no-scrollbar min-w-0 flex-1 pb-24 outline-none md:pb-8 lg:overflow-y-auto lg:overscroll-contain"
+    >
       {!isOnline && (
         <div
           role="status"
@@ -1009,13 +1013,17 @@ const DesktopClockBar = React.memo(function DesktopClockBar({
           aria-hidden="true"
         />
         <div className="leading-tight">
-          <p className="font-medium tabular-nums">{formattedDate}</p>
-          <p className="text-[11px] text-muted-foreground">{formattedWeekday}</p>
+          <p suppressHydrationWarning className="font-medium tabular-nums">
+            {formattedDate}
+          </p>
+          <p suppressHydrationWarning className="text-[11px] text-muted-foreground">
+            {formattedWeekday}
+          </p>
         </div>
       </div>
       <div className="flex items-center gap-1.5 font-mono text-xs font-medium text-foreground tabular-nums">
         <Clock className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-        <span>{formattedTime}</span>
+        <span suppressHydrationWarning>{formattedTime}</span>
       </div>
     </div>
   );
@@ -1435,10 +1443,10 @@ function AppShellInner({
                 : []),
               {
                 id: "help",
-                href: "/coming-soon?feature=support",
+                href: "/help",
                 label: t("nav.helpSupport"),
                 icon: HelpCircle,
-                match: (p, f) => p.startsWith("/coming-soon") && f === "support",
+                match: (p) => p.startsWith("/help"),
               },
             ]
           : [
@@ -1450,11 +1458,25 @@ function AppShellInner({
                 match: (p) => p === "/",
               },
               {
+                id: "help",
+                href: "/help",
+                label: t("nav.helpSupport"),
+                icon: HelpCircle,
+                match: (p) => p.startsWith("/help"),
+              },
+              {
                 id: "privacy",
                 href: "/privacy",
                 label: t("nav.privacy"),
                 icon: ShieldCheck,
                 match: (p) => p.startsWith("/privacy"),
+              },
+              {
+                id: "terms",
+                href: "/terms",
+                label: t("nav.terms"),
+                icon: FileText,
+                match: (p) => p.startsWith("/terms"),
               },
               {
                 id: "login",
@@ -1490,12 +1512,14 @@ function AppShellInner({
               match: (p: string) => p.startsWith("/history"),
             },
           ]
-        : sidebarItems.map((i) => ({
-            href: i.href,
-            label: i.label,
-            icon: i.icon,
-            match: (p: string) => i.match(p, activeFeature),
-          })),
+        : sidebarItems
+            .filter((i) => i.id !== "terms")
+            .map((i) => ({
+              href: i.href,
+              label: i.label,
+              icon: i.icon,
+              match: (p: string) => i.match(p, activeFeature),
+            })),
     [isAuthenticated, sidebarItems, activeFeature, t]
   );
 
@@ -1563,6 +1587,7 @@ function AppShellInner({
             onClick={onClose}
             aria-label={t("nav.closeSidebar")}
             title={t("nav.closeSidebar")}
+            autoFocus={variant === "tablet"}
             className="flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-border bg-background text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <PanelLeftClose className="hidden size-4 lg:block" aria-hidden="true" />
@@ -1658,6 +1683,12 @@ function AppShellInner({
 
   return (
     <div className="min-h-dvh w-full bg-frame text-foreground lg:p-3 xl:p-4">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:inline-flex focus:min-h-11 focus:items-center focus:rounded-xl focus:bg-primary focus:px-4 focus:text-xs focus:font-semibold focus:text-primary-foreground focus:shadow-lg"
+      >
+        {t("common.skipToMain")}
+      </a>
       <div className="mx-auto flex min-h-dvh w-full flex-col bg-background lg:h-[calc(100dvh-1.5rem)] xl:h-[calc(100dvh-2rem)] lg:max-w-[1440px] lg:flex-row lg:overflow-hidden lg:rounded-[24px] lg:border lg:border-border lg:shadow-sm">
         {/* Desktop Persistent/Collapsible Left Sidebar (1024px+) */}
         <aside
@@ -1930,6 +1961,30 @@ function AppShellInner({
                             />
                             <span>{t("nav.privacy")}</span>
                           </Link>
+                          <Link
+                            href="/terms"
+                            prefetch={false}
+                            onClick={() => setUserMenuOpen(false)}
+                            className="flex min-h-11 items-center gap-2 rounded-xl px-2.5 text-xs font-medium text-foreground hover:bg-muted"
+                          >
+                            <FileText
+                              className="size-4 text-muted-foreground"
+                              aria-hidden="true"
+                            />
+                            <span>{t("nav.terms")}</span>
+                          </Link>
+                          <Link
+                            href="/help"
+                            prefetch={false}
+                            onClick={() => setUserMenuOpen(false)}
+                            className="flex min-h-11 items-center gap-2 rounded-xl px-2.5 text-xs font-medium text-foreground hover:bg-muted"
+                          >
+                            <HelpCircle
+                              className="size-4 text-muted-foreground"
+                              aria-hidden="true"
+                            />
+                            <span>{t("nav.helpSupport")}</span>
+                          </Link>
                           {isAuthenticated ? (
                             <button
                               type="button"
@@ -2117,6 +2172,24 @@ function AppShellInner({
                   >
                     <ShieldCheck className="size-4" aria-hidden="true" />
                     <span>{t("nav.privacy")}</span>
+                  </Link>
+                  <Link
+                    href="/terms"
+                    prefetch={false}
+                    onClick={() => setUserMenuOpen(false)}
+                    className="flex min-h-11 items-center gap-2 rounded-xl px-2.5 text-xs font-medium hover:bg-muted"
+                  >
+                    <FileText className="size-4" aria-hidden="true" />
+                    <span>{t("nav.terms")}</span>
+                  </Link>
+                  <Link
+                    href="/help"
+                    prefetch={false}
+                    onClick={() => setUserMenuOpen(false)}
+                    className="flex min-h-11 items-center gap-2 rounded-xl px-2.5 text-xs font-medium hover:bg-muted"
+                  >
+                    <HelpCircle className="size-4" aria-hidden="true" />
+                    <span>{t("nav.helpSupport")}</span>
                   </Link>
                   {isAuthenticated ? (
                     <button

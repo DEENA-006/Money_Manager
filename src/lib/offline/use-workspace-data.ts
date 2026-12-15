@@ -381,7 +381,7 @@ export function useWorkspaceData(
     if (shouldDeferInitialSync && online) {
       const timer = window.setTimeout(() => {
         if (active) void reload();
-      }, 5200);
+      }, 8500);
       return () => {
         active = false;
         window.clearTimeout(timer);

@@ -49,8 +49,8 @@ export function ChartViewportGate({
     const onOnline = () => {
       if (interacted) unlock();
     };
-    const timer = window.setTimeout(unlock, 5200);
-    const events = ["pointerdown", "touchstart", "keydown", "scroll"] as const;
+    const timer = window.setTimeout(unlock, 8500);
+    const events = ["pointerdown", "touchstart", "keydown", "scroll", "wheel"] as const;
     for (const evt of events) {
       window.addEventListener(evt, unlock, { once: true, passive: true });
     }

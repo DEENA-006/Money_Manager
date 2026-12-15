@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import {
   Inter,
   JetBrains_Mono,
+  Noto_Sans_Devanagari,
   Noto_Sans_Tamil,
   Playfair_Display,
 } from "next/font/google";
@@ -36,6 +37,13 @@ const notoSansTamil = Noto_Sans_Tamil({
   display: "swap",
 });
 
+const notoSansDevanagari = Noto_Sans_Devanagari({
+  subsets: ["devanagari"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-noto-devanagari",
+  display: "swap",
+});
+
 const jetbrainsMono = JetBrains_Mono({
   subsets: ["latin"],
   variable: "--font-jetbrains-mono",
@@ -53,6 +61,9 @@ export const metadata: Metadata = {
     capable: true,
     statusBarStyle: "default",
     title: APP_CONFIG.name,
+  },
+  other: {
+    "text-scale": "scale",
   },
 };
 
@@ -143,7 +154,7 @@ export default async function RootLayout({
       data-motion="full"
       data-scroll-behavior="smooth"
       suppressHydrationWarning
-      className={`${inter.variable} ${playfair.variable} ${notoSansTamil.variable} ${jetbrainsMono.variable}`}
+      className={`${inter.variable} ${playfair.variable} ${notoSansTamil.variable} ${notoSansDevanagari.variable} ${jetbrainsMono.variable}`}
     >
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />

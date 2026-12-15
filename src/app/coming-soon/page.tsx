@@ -39,6 +39,9 @@ export default async function ComingSoonPage({
   if (feature === "calendar") {
     redirect("/calendar");
   }
+  if (feature === "support" || feature === "help") {
+    redirect("/help");
+  }
 
   const ctx = await getAuthenticatedAppContext();
 

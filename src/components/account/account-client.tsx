@@ -1622,6 +1622,30 @@ export function AccountClient({
               )}
             </div>
           </section>
+
+          <section
+            aria-label={t("common.privacyPolicy")}
+            className="card-gold-surface flex flex-wrap items-center gap-2 rounded-3xl bg-card p-4"
+          >
+            <Link
+              href="/privacy"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-border bg-background px-3.5 text-xs font-medium text-foreground hover:bg-muted"
+            >
+              <span>{t("common.privacyPolicy")}</span>
+            </Link>
+            <Link
+              href="/terms"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-border bg-background px-3.5 text-xs font-medium text-foreground hover:bg-muted"
+            >
+              <span>{t("common.termsOfService")}</span>
+            </Link>
+            <Link
+              href="/help"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-xl border border-border bg-background px-3.5 text-xs font-medium text-foreground hover:bg-muted"
+            >
+              <span>{t("nav.helpSupport")}</span>
+            </Link>
+          </section>
         </div>
       </div>
 

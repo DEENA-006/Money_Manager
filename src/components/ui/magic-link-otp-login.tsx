@@ -407,7 +407,7 @@ export function MagicLinkOtpLogin({
       data-status={currentStatus}
       className={`card-gold-surface w-full max-w-[420px] rounded-3xl bg-card text-card-foreground ${className}`}
     >
-      <div className="flex items-center justify-between gap-3 border-b border-border px-5 py-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3.5 sm:px-5">
         <span className="flex min-w-0 items-center gap-2.5 text-sm font-semibold">
           <span
             aria-hidden="true"
@@ -417,12 +417,12 @@ export function MagicLinkOtpLogin({
           </span>
           <span className="font-display truncate font-bold">{appName}</span>
         </span>
-        <span className="shrink-0 rounded-full border border-border bg-muted/50 px-2.5 py-1 text-xs font-medium text-muted-foreground">
+        <span className="max-w-full rounded-full border border-border bg-muted/50 px-2.5 py-1 text-xs font-medium text-muted-foreground">
           {t("auth.badgePasswordless")}
         </span>
       </div>
 
-      <div data-step-body key={currentStep} className="px-5 py-5 sm:px-6">
+      <div data-step-body key={currentStep} className="px-4 py-5 sm:px-6">
         {currentStep === "email" ? (
           <form
             aria-labelledby={`${id}-title`}
@@ -668,9 +668,9 @@ export function MagicLinkOtpLogin({
             type="button"
             disabled={busy}
             onClick={onUsePassword}
-            className={`mx-auto mt-3 flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-3 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50 ${FOCUS}`}
+            className={`mx-auto mt-3 flex min-h-11 max-w-full flex-wrap cursor-pointer items-center justify-center gap-2 rounded-xl px-3 text-center text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50 ${FOCUS}`}
           >
-            <KeyRound className="size-3.5" aria-hidden="true" />
+            <KeyRound className="size-3.5 shrink-0" aria-hidden="true" />
             <span>{t("auth.usePasswordInstead")}</span>
           </button>
         )}
@@ -682,13 +682,20 @@ export function MagicLinkOtpLogin({
             className="inline-flex min-h-11 items-center font-medium text-foreground underline underline-offset-4 hover:text-primary"
           >
             {t("auth.privacyLinkText")}
+          </Link>{" "}
+          {t("auth.termsAndSeparator")}{" "}
+          <Link
+            href="/terms"
+            className="inline-flex min-h-11 items-center font-medium text-foreground underline underline-offset-4 hover:text-primary"
+          >
+            {t("auth.termsLinkText")}
           </Link>
         </p>
       </div>
 
       <ol
         aria-label={t("auth.progressLabel")}
-        className="flex items-center justify-center gap-4 border-t border-border px-5 py-3"
+        className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 border-t border-border px-4 py-3 sm:px-5"
       >
         {(["email", "code", "success"] as const).map((item, index) => {
           const active = currentStep === item;

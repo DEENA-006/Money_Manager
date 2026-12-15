@@ -47,9 +47,9 @@
   --expense-muted: #fdeceb;
   --warning: #8a5300;
   --warning-muted: #fff4db;
-  --warning-bar: #e0a100;
+  --warning-bar: #b37400;
   --budget-safe: #186f3c;
-  --budget-warn: #d97706;
+  --budget-warn: #b37400;
   --budget-over: #b93829;
 
   --qa-mint-bg: #e4f0e4;
@@ -62,7 +62,7 @@
   --qa-purple-fg: #6d28d9;
 
   --chart-1: #1f6b3a;
-  --chart-2: #e0a100;
+  --chart-2: #b37400;
   --chart-3: #2a7f9e;
   --chart-4: #6d4aff;
   --chart-5: #d14b3a;
@@ -182,9 +182,9 @@
   --expense-muted: #fef2f2;
   --warning: #8a6508;
   --warning-muted: #fef3c7;
-  --warning-bar: #d4af37;
+  --warning-bar: #9a7008;
   --budget-safe: #15803d;
-  --budget-warn: #d97706;
+  --budget-warn: #9a7008;
   --budget-over: #b91c1c;
 
   --qa-mint-bg: #ecfdf5;
@@ -227,7 +227,7 @@
   --destructive: #f87171;
   --destructive-foreground: #1a0707;
   --border: #2e2a1e;
-  --input: #685d42;
+  --input: #786c4e;
   --ring: #d4af37;
 
   --hero-from: #221c10;
@@ -349,28 +349,32 @@
   --radius-lg: calc(var(--radius) + 4px);
   --radius-xl: calc(var(--radius) + 6px);
   --font-sans:
-    var(--font-inter), var(--font-noto-tamil), ui-sans-serif, system-ui, -apple-system,
-    sans-serif;
-  --font-display: var(--font-playfair), var(--font-noto-tamil), Georgia, serif;
+    var(--font-inter), var(--font-noto-tamil), var(--font-noto-devanagari),
+    ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-display:
+    var(--font-playfair), var(--font-noto-tamil), var(--font-noto-devanagari), Georgia,
+    serif;
   --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, monospace;
 }
 
-/* Text size accessibility scaling */
-html[data-text-size="normal"] {
-  font-size: 16px;
-}
-
+/* Text size & OS text-scale accessibility support (inherits 1rem by default) */
 html[data-text-size="large"] {
-  font-size: 18px;
+  font-size: 1.125rem;
 }
 
 html[data-text-size="xl"] {
-  font-size: 20px;
+  font-size: 1.25rem;
 }
 
 html {
   scroll-behavior: smooth;
+  scroll-padding-top: 5rem;
   -webkit-tap-highlight-color: transparent;
+}
+
+:where(a[href], button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
 }
 
 body {

@@ -57,6 +57,14 @@ export function MoreSheetPanel({
 }: MoreSheetPanelProps) {
   const { t } = useI18n();
   const morePanelRef = React.useRef<HTMLDivElement | null>(null);
+  const moreCloseBtnRef = React.useRef<HTMLButtonElement | null>(null);
+  React.useEffect(() => {
+    if (!open || closing) return;
+    const raf = window.requestAnimationFrame(() => {
+      moreCloseBtnRef.current?.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [open, closing]);
   const {
     dragY: moreDragY,
     isDragging: moreDragging,
@@ -108,10 +116,11 @@ export function MoreSheetPanel({
             {t("nav.allNavigation")}
           </h2>
           <button
+            ref={moreCloseBtnRef}
             type="button"
             aria-label={t("common.closeMenu")}
             onClick={() => onClose(true)}
-            className="hit-extend flex size-11 cursor-pointer items-center justify-center rounded-xl border border-border bg-background hover:bg-muted"
+            className="hit-extend flex size-11 cursor-pointer items-center justify-center rounded-xl border border-border bg-background hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <X className="size-4" aria-hidden="true" />
           </button>

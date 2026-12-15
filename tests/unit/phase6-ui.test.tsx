@@ -682,7 +682,7 @@ describe("Phase 6 UI — Household Mode, Author-Only Edits & 4-Screen Member Par
       () => {
         expect(screen.getByRole("button", { name: "Priya" })).toBeInTheDocument();
       },
-      { timeout: 5000 }
+      { timeout: 12000 }
     );
     // Net for All = 1000 - (300 + 200) = ₹500
     expect(dash.container.textContent).toContain("₹500");
@@ -692,7 +692,7 @@ describe("Phase 6 UI — Household Mode, Author-Only Edits & 4-Screen Member Par
       () => {
         expect(dash.container.textContent).toContain("-₹200");
       },
-      { timeout: 5000 }
+      { timeout: 12000 }
     );
     dash.unmount();
 
@@ -710,7 +710,7 @@ describe("Phase 6 UI — Household Mode, Author-Only Edits & 4-Screen Member Par
       () => {
         expect(screen.getByRole("button", { name: "Priya" })).toBeInTheDocument();
       },
-      { timeout: 5000 }
+      { timeout: 12000 }
     );
     expect(todayView.container.textContent).toContain("₹500");
     fireEvent.click(screen.getByRole("button", { name: "Priya" }));
@@ -718,7 +718,7 @@ describe("Phase 6 UI — Household Mode, Author-Only Edits & 4-Screen Member Par
       () => {
         expect(todayView.container.textContent).toContain("-₹200");
       },
-      { timeout: 5000 }
+      { timeout: 12000 }
     );
     todayView.unmount();
 
@@ -736,20 +736,20 @@ describe("Phase 6 UI — Household Mode, Author-Only Edits & 4-Screen Member Par
       () => {
         expect(screen.getByRole("button", { name: "Priya" })).toBeInTheDocument();
       },
-      { timeout: 5000 }
+      { timeout: 12000 }
     );
     await waitFor(
       () => {
         expect(historyView.container.textContent).toContain("₹500");
       },
-      { timeout: 5000 }
+      { timeout: 12000 }
     );
     fireEvent.click(screen.getByRole("button", { name: "Priya" }));
     await waitFor(
       () => {
         expect(historyView.container.textContent).toContain("-₹200");
       },
-      { timeout: 5000 }
+      { timeout: 12000 }
     );
     historyView.unmount();
 
@@ -770,13 +770,13 @@ describe("Phase 6 UI — Household Mode, Author-Only Edits & 4-Screen Member Par
       () => {
         expect(screen.getByRole("button", { name: "Priya" })).toBeInTheDocument();
       },
-      { timeout: 5000 }
+      { timeout: 12000 }
     );
     await waitFor(
       () => {
         expect(screen.getByTestId("analytics-kpi-strip").textContent).toContain("₹500");
       },
-      { timeout: 5000 }
+      { timeout: 12000 }
     );
     fireEvent.click(screen.getByRole("button", { name: "Priya" }));
     await waitFor(
@@ -785,7 +785,7 @@ describe("Phase 6 UI — Household Mode, Author-Only Edits & 4-Screen Member Par
           "-₹200"
         );
       },
-      { timeout: 5000 }
+      { timeout: 12000 }
     );
     analyticsView.unmount();
   });
