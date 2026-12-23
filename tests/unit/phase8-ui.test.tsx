@@ -368,6 +368,7 @@ describe("Phase 8 — Reports Studio, Calendar & Settings UI", () => {
       "en"
     );
 
+    fireEvent.click(screen.getByTestId("settings-hub-notifications"));
     expect(screen.getByTestId("monthly-report-email-toggle")).toBeChecked();
     fireEvent.click(screen.getByTestId("send-test-report-btn"));
 

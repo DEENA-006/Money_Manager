@@ -70,7 +70,6 @@ test.describe("Stage 2 Motion: Core Interactions, Origin Menus, Rolling & View T
 
     // Sign in cleanly
     await page.goto("/login", { waitUntil: "networkidle" });
-    await page.getByRole("button", { name: /Use email & password/i }).click();
     await page.getByLabel("Email address").fill(email!);
     await page.getByLabel("Password").fill(password!);
     await page.getByRole("button", { name: "Sign in" }).click();
@@ -81,6 +80,7 @@ test.describe("Stage 2 Motion: Core Interactions, Origin Menus, Rolling & View T
 
     // Ensure Animations = Full first
     await page.goto("/settings", { waitUntil: "networkidle" });
+    await page.getByTestId("settings-hub-appearance").click();
     await page.getByTestId("settings-animations-select").selectOption("full");
     await expect(page.locator("html")).toHaveAttribute("data-motion", "full");
 
@@ -187,6 +187,7 @@ test.describe("Stage 2 Motion: Core Interactions, Origin Menus, Rolling & View T
 
     // 6. Animations = Off removes CSS transitions & animations completely
     await page.goto("/settings", { waitUntil: "networkidle" });
+    await page.getByTestId("settings-hub-appearance").click();
     await page.getByTestId("settings-animations-select").selectOption("off");
     await expect(page.locator("html")).toHaveAttribute("data-motion", "off");
 
@@ -210,6 +211,7 @@ test.describe("Stage 2 Motion: Core Interactions, Origin Menus, Rolling & View T
 
     // Reset back to Full cleanly
     await page.goto("/settings", { waitUntil: "networkidle" });
+    await page.getByTestId("settings-hub-appearance").click();
     await page.getByTestId("settings-animations-select").selectOption("full");
     await expect(page.locator("html")).toHaveAttribute("data-motion", "full");
   });

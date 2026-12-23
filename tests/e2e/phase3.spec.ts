@@ -143,7 +143,6 @@ test.describe("Phase 3 Dashboard Controls, Analytics & Cross-Page Parity E2E", (
     test.setTimeout(120000);
 
     await page.goto("/login");
-    await page.getByRole("button", { name: /Use email & password/i }).click();
     await page.getByLabel("Email address").fill(email!);
     await page.getByLabel("Password").fill(password!);
     await page.getByRole("button", { name: "Sign in" }).click();

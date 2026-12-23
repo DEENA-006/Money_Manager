@@ -195,6 +195,7 @@ describe("Stage 1 Motion Foundation, Fitts & Von Restorff", () => {
       </ThemeProvider>
     );
 
+    fireEvent.click(screen.getByTestId("settings-hub-appearance"));
     const select = screen.getByTestId(
       "settings-animations-select"
     ) as HTMLSelectElement;

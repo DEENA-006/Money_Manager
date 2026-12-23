@@ -423,6 +423,7 @@ describe("Stage 2 Core Interactions & Motion", () => {
         </I18nProvider>
       </ThemeProvider>
     );
+    fireEvent.click(screen.getByTestId("settings-hub-appearance"));
     expect(screen.getByText(enMessages.settings.animationsHint)).toBeInTheDocument();
 
     // Parity across EN, TA, HI for new Stage 2 keys

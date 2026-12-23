@@ -255,8 +255,6 @@ describe("Phase 10 UI — /account, /admin, Navigation, Free/Premium Gate & Dire
     );
 
     expect(screen.getByTestId("deletion-grace-banner")).toBeInTheDocument();
-    expect(screen.getByTestId("monthly-report-email-toggle")).toBeDisabled();
-    expect(screen.getByTestId("monthly-report-premium-badge")).toBeInTheDocument();
 
     const linksCard = screen.getByTestId("settings-more-pages-card");
     expect(within(linksCard).getByRole("link", { name: "Account" })).toHaveAttribute(
@@ -271,6 +269,11 @@ describe("Phase 10 UI — /account, /admin, Navigation, Free/Premium Gate & Dire
       "href",
       "/household"
     );
+
+    fireEvent.click(screen.getByTestId("settings-hub-notifications"));
+    expect(screen.getByTestId("monthly-report-email-toggle")).toBeDisabled();
+    expect(screen.getByTestId("monthly-report-premium-badge")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("settings-subpage-back"));
 
     fireEvent.click(screen.getByTestId("banner-cancel-deletion-btn"));
     await waitFor(() => {

@@ -77,7 +77,6 @@ test.describe("Phase 2 Authenticated Offline Cold Reload, Sync Queue Recovery & 
     context,
   }) => {
     await page.goto("/login");
-    await page.getByRole("button", { name: /Use email & password/i }).click();
     await page.getByLabel("Email address").fill(email!);
     await page.getByLabel("Password").fill(password!);
     await page.getByRole("button", { name: "Sign in" }).click();
@@ -91,6 +90,7 @@ test.describe("Phase 2 Authenticated Offline Cold Reload, Sync Queue Recovery & 
 
     // Check Settings renders Phase 2 schedule, quiet hours & Push card
     await page.goto("/settings");
+    await page.getByTestId("settings-hub-notifications").click();
     await expect(page.getByTestId("push-permission-card")).toBeVisible();
     await expect(page.getByTestId("weekly-summary-toggle")).toBeVisible();
 

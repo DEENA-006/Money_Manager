@@ -10,11 +10,7 @@ export default async function SignupPage({
   return (
     <AppShell>
       <div className="py-2 sm:py-6">
-        <AuthCard
-          initialMode="password"
-          initialPasswordAction="signup"
-          initialErrorCode={params.error ?? null}
-        />
+        <AuthCard initialMode="signup" initialErrorCode={params.error ?? null} />
       </div>
     </AppShell>
   );

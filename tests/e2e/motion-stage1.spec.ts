@@ -90,7 +90,6 @@ test.describe("Stage 1 Motion Foundation, Speed & Ergonomics", () => {
 
     test.setTimeout(120000);
     await page.emulateMedia({ reducedMotion: "no-preference" });
-    await page.getByRole("button", { name: /Use email & password/i }).click();
     await page.getByLabel("Email address").fill(email);
     await page.getByLabel("Password").fill(password);
     await page.getByRole("button", { name: "Sign in" }).click();
@@ -101,6 +100,7 @@ test.describe("Stage 1 Motion Foundation, Speed & Ergonomics", () => {
 
     // 1. Settings Animations selector: Full -> Off disables transitions & animations
     await page.goto("/settings", { waitUntil: "networkidle" });
+    await page.getByTestId("settings-hub-appearance").click();
     const animSelect = page.getByTestId("settings-animations-select");
     await expect(animSelect).toBeVisible();
     await animSelect.selectOption("off");

@@ -8,7 +8,8 @@
  * 2) Gold (Classic Gold Money) — Cream Light & Warm Black Dark
  */
 :root,
-:root[data-palette="green"] {
+:root[data-palette="green"],
+[data-theme-preview="green-light"] {
   --frame: #eef4ef;
   --background: #f3f6f3;
   --foreground: #17261d;
@@ -80,7 +81,8 @@
 }
 
 .dark,
-:root[data-palette="green"].dark {
+:root[data-palette="green"].dark,
+[data-theme-preview="green-dark"] {
   --frame: #080e0b;
   --background: #0d1511;
   --foreground: #e8f3ec;
@@ -143,7 +145,8 @@
   --card-shadow: 0 4px 18px rgba(0, 0, 0, 0.28);
 }
 
-:root[data-palette="gold"] {
+:root[data-palette="gold"],
+[data-theme-preview="gold-light"] {
   --frame: #f4ead0;
   --background: #fffbf0;
   --foreground: #1f1a0e;
@@ -206,7 +209,8 @@
   --card-shadow: 0 4px 16px -6px rgba(138, 101, 8, 0.12);
 }
 
-:root[data-palette="gold"].dark {
+:root[data-palette="gold"].dark,
+[data-theme-preview="gold-dark"] {
   --frame: #050403;
   --background: #0b0a08;
   --foreground: #f7f1e1;
@@ -358,6 +362,10 @@
 }
 
 /* Text size & OS text-scale accessibility support (inherits 1rem by default) */
+html[data-text-size="small"] {
+  font-size: 0.9375rem;
+}
+
 html[data-text-size="large"] {
   font-size: 1.125rem;
 }
@@ -366,9 +374,22 @@ html[data-text-size="xl"] {
   font-size: 1.25rem;
 }
 
+:root[data-ui-style="rounded"] {
+  --radius: 1.25rem;
+}
+
+:root[data-ui-style="soft"] {
+  --radius: 0.75rem;
+}
+
+:root[data-ui-style="crisp"] {
+  --radius: 0.375rem;
+}
+
 html {
   scroll-behavior: smooth;
   scroll-padding-top: 5rem;
+  scroll-padding-bottom: 6.5rem;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -953,4 +974,160 @@ dialog::backdrop {
     box-shadow: none !important;
     break-inside: avoid;
   }
+}
+
+/* Auth Card Micro-Interactions & Spring Keyframes (transform/opacity only) */
+.mm-auth-press {
+  transition:
+    transform 180ms var(--motion-spring-pop),
+    background-color var(--motion-fast) ease,
+    border-color var(--motion-fast) ease,
+    opacity var(--motion-fast) ease;
+}
+
+.mm-auth-press:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+@keyframes mm-auth-slide-forward {
+  from {
+    opacity: 0;
+    transform: translate3d(20px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes mm-auth-slide-backward {
+  from {
+    opacity: 0;
+    transform: translate3d(-20px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+:root[data-motion="full"] .mm-auth-slide-forward {
+  animation: mm-auth-slide-forward 260ms var(--motion-spring-pop) both;
+}
+
+:root[data-motion="full"] .mm-auth-slide-backward {
+  animation: mm-auth-slide-backward 260ms var(--motion-spring-pop) both;
+}
+
+@keyframes mm-otp-digit-pop {
+  0% {
+    transform: scale(0.92);
+  }
+  65% {
+    transform: scale(1.06);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+:root[data-motion="full"] .mm-otp-pop {
+  animation: mm-otp-digit-pop 190ms var(--motion-spring-pop) both;
+}
+
+@keyframes mm-check-spring {
+  0% {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+:root[data-motion="full"] .mm-check-spring {
+  animation: mm-check-spring 340ms var(--motion-spring-pop) both;
+}
+
+@keyframes mm-pill-toast-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 16px, 0) scale(0.94);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+:root[data-motion="full"] .mm-pill-toast {
+  animation: mm-pill-toast-in 240ms var(--motion-spring-pop) both;
+}
+
+:root[data-motion="reduced"] .mm-auth-slide-forward,
+:root[data-motion="reduced"] .mm-auth-slide-backward,
+:root[data-motion="reduced"] .mm-otp-pop,
+:root[data-motion="reduced"] .mm-check-spring,
+:root[data-motion="reduced"] .mm-pill-toast {
+  animation: mm-fade-in var(--motion-fast) ease both !important;
+  transform: none !important;
+}
+
+:root[data-motion="reduced"] .mm-auth-press:active:not(:disabled),
+:root[data-motion="off"] .mm-auth-press:active:not(:disabled) {
+  transform: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mm-auth-slide-forward,
+  .mm-auth-slide-backward,
+  .mm-otp-pop,
+  .mm-check-spring,
+  .mm-pill-toast,
+  .mm-floating-unsaved {
+    animation: mm-fade-in var(--motion-fast) ease both !important;
+    transform: none !important;
+  }
+
+  .mm-auth-press:active:not(:disabled),
+  .mm-pill-switch-thumb {
+    transition-duration: 0.01ms !important;
+    transform: none !important;
+  }
+}
+
+/* Accessible animated pill switch + floating unsaved pill bar */
+.mm-pill-switch-track {
+  transition:
+    background-color 220ms var(--motion-ease-standard, ease),
+    border-color 220ms var(--motion-ease-standard, ease);
+}
+
+.mm-pill-switch-thumb {
+  transition:
+    transform 240ms var(--motion-spring-pop, cubic-bezier(0.22, 1, 0.36, 1)),
+    background-color 220ms ease;
+}
+
+:root[data-motion="reduced"] .mm-floating-unsaved {
+  animation: mm-fade-in var(--motion-fast) ease both !important;
+  transform: none !important;
+}
+
+:root[data-motion="off"] .mm-pill-switch-track,
+:root[data-motion="off"] .mm-pill-switch-thumb,
+:root[data-motion="off"] .mm-floating-unsaved,
+:root[data-motion="off"] .mm-auth-slide-forward,
+:root[data-motion="off"] .mm-auth-slide-backward {
+  animation: none !important;
+  transition: none !important;
+}
+
+:root[data-motion="full"] .mm-floating-unsaved {
+  animation: mm-pill-toast-in 240ms var(--motion-spring-pop) both;
 }

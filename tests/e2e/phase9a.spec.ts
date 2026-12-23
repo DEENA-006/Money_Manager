@@ -193,10 +193,10 @@ test.describe("Phase 9A — Security Headers, CSP, Hardening & Cross-Screen E2E"
 
     // 1. Signup validation
     await page.goto("/signup", { waitUntil: "networkidle" });
+    await page.getByLabel("Full name").fill("Valid New User");
     await page.getByLabel("Email address").fill("valid.new.user@example.com");
-    await page.getByLabel("Password", { exact: true }).fill("short");
-    await page.getByLabel("Confirm password").fill("short");
-    await page.getByRole("button", { name: "Create account" }).click();
+    await page.getByLabel("Password").fill("short");
+    await page.getByRole("button", { name: "Send Verification Code" }).click();
     await expect(page.locator("main [role='alert']")).toBeVisible();
 
     // 2. Onboarding screen renders cleanly without 360px overflow
@@ -241,7 +241,6 @@ test.describe("Phase 9A — Security Headers, CSP, Hardening & Cross-Screen E2E"
 
     test.setTimeout(120000);
     await page.goto("/login");
-    await page.getByRole("button", { name: /Use email & password/i }).click();
     await page.getByLabel("Email address").fill(email!);
     await page.getByLabel("Password").fill(password!);
     await page.getByRole("button", { name: "Sign in" }).click();
@@ -252,6 +251,7 @@ test.describe("Phase 9A — Security Headers, CSP, Hardening & Cross-Screen E2E"
 
     // Non-destructive verification of Settings export buttons, Import screen, Account screen & Admin 404
     await page.goto("/settings", { waitUntil: "networkidle" });
+    await page.getByTestId("settings-hub-privacy").click();
     await expect(page.getByRole("button", { name: /Excel/i })).toBeVisible();
     await expect(page.getByRole("button", { name: /PDF/i })).toBeVisible();
 

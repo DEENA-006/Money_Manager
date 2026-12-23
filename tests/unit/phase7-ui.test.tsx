@@ -419,6 +419,7 @@ describe("Phase 7 UI — Unusual Spending Settings Controls", () => {
       />
     );
 
+    fireEvent.click(screen.getByTestId("settings-hub-notifications"));
     const enabledToggle = await screen.findByTestId("unusual-alerts-toggle");
     const highBtn = screen.getByTestId("unusual-sensitivity-high");
     const pushToggle = screen.getByTestId("unusual-alerts-push-toggle");

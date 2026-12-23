@@ -88,7 +88,6 @@ test.describe("Phase 7 — Unusual Spending Alerts Security & Responsive E2E", (
 
     test.setTimeout(120000);
     await page.goto("/login");
-    await page.getByRole("button", { name: /Use email & password/i }).click();
     await page.getByLabel("Email address").fill(email);
     await page.getByLabel("Password").fill(password);
     await page.getByRole("button", { name: "Sign in" }).click();
@@ -98,6 +97,7 @@ test.describe("Phase 7 — Unusual Spending Alerts Security & Responsive E2E", (
     if (page.url().includes("/onboarding")) return;
 
     await page.goto("/settings", { waitUntil: "networkidle" });
+    await page.getByTestId("settings-hub-notifications").click();
     await expect(page.getByTestId("unusual-alerts-toggle")).toBeVisible();
     await expect(page.getByTestId("unusual-sensitivity-low")).toBeVisible();
     await expect(page.getByTestId("unusual-sensitivity-medium")).toBeVisible();

@@ -80,7 +80,6 @@ test.describe("Green & Gold Dual Theme & Dashboard Mobile/Desktop E2E", () => {
     await page.goto("/login?error=auth_callback");
     await expect(page.locator("main [role='alert']")).toContainText(/expired|invalid/i);
 
-    await page.getByRole("button", { name: /Use email & password/i }).click();
     await page.getByLabel("Email address").fill("not-an-email");
     await page.getByLabel("Password").fill("12345678");
     await page.getByRole("button", { name: "Sign in" }).click();
@@ -89,11 +88,11 @@ test.describe("Green & Gold Dual Theme & Dashboard Mobile/Desktop E2E", () => {
     );
 
     await page.goto("/signup");
+    await page.getByLabel("Full name").fill("Aarav Kumar");
     await page.getByLabel("Email address").fill("user@example.com");
-    await page.getByLabel("Password", { exact: true }).fill("password123");
-    await page.getByLabel("Confirm password").fill("mismatch123");
-    await page.getByRole("button", { name: "Create account" }).click();
-    await expect(page.locator("main [role='alert']")).toContainText(/do not match/i);
+    await page.getByLabel("Password").fill("123");
+    await page.getByRole("button", { name: "Send Verification Code" }).click();
+    await expect(page.locator("main [role='alert']")).toContainText(/8 characters/i);
   });
 
   test("renders Coming Soon & Phase 1 routes without 360px overflow and protects API routes", async ({
@@ -150,7 +149,6 @@ test.describe("Authenticated Moneymate Dashboard, Desktop 3-Column & Mobile Quic
     context,
   }) => {
     await page.goto("/login");
-    await page.getByRole("button", { name: /Use email & password/i }).click();
     await page.getByLabel("Email address").fill(email!);
     await page.getByLabel("Password").fill(password!);
     await page.getByRole("button", { name: "Sign in" }).click();
@@ -178,7 +176,7 @@ test.describe("Authenticated Moneymate Dashboard, Desktop 3-Column & Mobile Quic
     expect(addBtnBox!.y + addBtnBox!.height).toBeLessThanOrEqual(760);
 
     // Quick Add page (/add) at 360px fits Amount, Category tiles & Sticky Save bar cleanly
-    await page.goto("/add");
+    await page.goto("/add", { waitUntil: "networkidle" });
     await expect(page.getByLabel("Amount")).toBeVisible();
     await page.getByLabel("Smart entry").fill("petrol 600 yesterday");
     await expect(page.getByText("Looks right?")).toBeVisible();

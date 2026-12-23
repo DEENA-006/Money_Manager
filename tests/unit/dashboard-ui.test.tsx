@@ -379,6 +379,7 @@ describe("Moneymate Dashboard UI, Empty States, Theme Switcher & Totals Parity",
       />
     );
 
+    fireEvent.click(screen.getByTestId("settings-hub-appearance"));
     fireEvent.click(screen.getByRole("button", { name: /Green/i }));
     await waitFor(() => {
       expect(document.documentElement.getAttribute("data-palette")).toBe("green");
@@ -446,6 +447,112 @@ describe("Moneymate Dashboard UI, Empty States, Theme Switcher & Totals Parity",
             String(url).includes("/api/settings") &&
             (init as RequestInit)?.method === "PATCH" &&
             String((init as RequestInit)?.body).includes('"palette":"gold"')
+        )
+      ).toBe(true);
+    });
+  });
+
+  it("navigates Settings Hub -> sub-pages with live previews, Floating Unsaved Pill Bar Discard/Review/Save, and zero raw keys across en/ta/hi", async () => {
+    const fetchMock = vi.fn().mockImplementation((input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/api/settings")) {
+        return Promise.resolve(
+          new Response(
+            JSON.stringify({
+              settings: { ...makeSettings(), text_size: "large", ui_style: "crisp" },
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          )
+        );
+      }
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            settings: makeSettings(),
+            categories: [],
+            shortcuts: [],
+            transactions: [],
+            dailyLogs: [],
+            recurringRules: [],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        )
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    // 1. Renders Settings Hub cleanly in en, ta, hi with zero raw keys
+    for (const loc of ["en", "ta", "hi"] as const) {
+      const view = render(
+        <ThemeProvider>
+          <I18nProvider initialLocale={loc}>
+            <SettingsClient
+              userId={USER_ID}
+              userEmail="maya@example.com"
+              initialSettings={makeSettings()}
+            />
+          </I18nProvider>
+        </ThemeProvider>
+      );
+      expect(screen.getByTestId("settings-hub-appearance")).toBeInTheDocument();
+      expect(screen.getByTestId("settings-hub-language")).toBeInTheDocument();
+      expect(screen.getByTestId("settings-hub-notifications")).toBeInTheDocument();
+      expect(screen.getByTestId("settings-hub-privacy")).toBeInTheDocument();
+      expect(screen.getByTestId("settings-hub-review")).toBeInTheDocument();
+      expect(view.container.textContent).not.toMatch(/\bsettings\.hub\./);
+      view.unmount();
+    }
+
+    // 2. Appearance sub-page live preview + 4-step text size + 3 UI styles + Floating Bar Discard
+    renderWrapped(
+      <SettingsClient
+        userId={USER_ID}
+        userEmail="maya@example.com"
+        initialSettings={makeSettings()}
+      />
+    );
+    expect(screen.queryByTestId("settings-floating-save-bar")).toBeNull();
+
+    fireEvent.click(screen.getByTestId("settings-hub-appearance"));
+    expect(screen.getByTestId("settings-preview-appearance")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("settings-text-size-small"));
+    fireEvent.click(screen.getByTestId("settings-ui-style-crisp"));
+    expect(screen.getByTestId("settings-floating-save-bar")).toHaveTextContent(
+      "2 changes"
+    );
+
+    // Discard reverts everything and removes floating bar
+    fireEvent.click(screen.getByTestId("settings-floating-discard"));
+    expect(screen.queryByTestId("settings-floating-save-bar")).toBeNull();
+
+    // 3. Language sub-page live greeting preview updates immediately
+    fireEvent.click(screen.getByTestId("settings-subpage-back"));
+    fireEvent.click(screen.getByTestId("settings-hub-language"));
+    expect(screen.getByTestId("settings-preview-language")).toHaveTextContent("Hello");
+    fireEvent.click(screen.getByTestId("settings-lang-ta"));
+    expect(screen.getByTestId("settings-preview-language")).toHaveTextContent("வணக்கம்");
+
+    // 4. Notifications live banner reacts to chime/buzz toggles, Review shows summary, Save persists
+    fireEvent.click(screen.getByTestId("settings-subpage-back"));
+    fireEvent.click(screen.getByTestId("settings-hub-notifications"));
+    const notifPreview = screen.getByTestId("settings-preview-notifications");
+    expect(notifPreview).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("settings-notify-chime-toggle"));
+    fireEvent.click(screen.getByTestId("settings-notify-buzz-toggle"));
+    expect(screen.getByTestId("settings-floating-save-bar")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("settings-floating-review"));
+    expect(screen.getByTestId("settings-preview-review")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("settings-floating-save"));
+
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.some(
+          ([url, init]) =>
+            String(url).includes("/api/settings") &&
+            (init as RequestInit)?.method === "PATCH" &&
+            String((init as RequestInit)?.body).includes('"language":"ta"')
         )
       ).toBe(true);
     });

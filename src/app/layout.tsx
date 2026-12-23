@@ -82,7 +82,8 @@ const THEME_INIT_SCRIPT = `
   try {
     var t = localStorage.getItem('mm_theme') || 'light';
     var p = localStorage.getItem('mm_palette') || 'green';
-    var s = localStorage.getItem('mm_text_size') || 'normal';
+    var s = localStorage.getItem('mm_text_size_fine') || localStorage.getItem('mm_text_size') || 'normal';
+    var u = localStorage.getItem('mm_ui_style') || 'rounded';
     var a = localStorage.getItem('mm_animations') || 'full';
     var m = ['full','reduced','off'].indexOf(a) !== -1 ? a : 'full';
     var rm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -92,7 +93,8 @@ const THEME_INIT_SCRIPT = `
     r.classList.toggle('dark', d);
     r.style.colorScheme = d ? 'dark' : 'light';
     r.setAttribute('data-palette', p === 'gold' ? 'gold' : 'green');
-    r.setAttribute('data-text-size', ['normal','large','xl'].indexOf(s) !== -1 ? s : 'normal');
+    r.setAttribute('data-text-size', ['small','normal','large','xl'].indexOf(s) !== -1 ? s : 'normal');
+    r.setAttribute('data-ui-style', ['rounded','soft','crisp'].indexOf(u) !== -1 ? u : 'rounded');
     r.setAttribute('data-motion-pref', m);
     r.setAttribute('data-motion', resolvedMotion);
     var l = localStorage.getItem('mm_locale');

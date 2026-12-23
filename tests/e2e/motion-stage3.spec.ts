@@ -69,7 +69,6 @@ test.describe("Stage 3 Motion: Gestures, Scroll Snap, Staggering & Accessible Co
     test.setTimeout(120000);
 
     await page.goto("/login", { waitUntil: "networkidle" });
-    await page.getByRole("button", { name: /Use email & password/i }).click();
     await page.getByLabel("Email address").fill(email!);
     await page.getByLabel("Password").fill(password!);
     await page.getByRole("button", { name: "Sign in" }).click();
@@ -80,6 +79,7 @@ test.describe("Stage 3 Motion: Gestures, Scroll Snap, Staggering & Accessible Co
 
     // 1. Set Full motion mode
     await page.goto("/settings", { waitUntil: "networkidle" });
+    await page.getByTestId("settings-hub-appearance").click();
     await page.getByTestId("settings-animations-select").selectOption("full");
     await expect(page.locator("html")).toHaveAttribute("data-motion", "full");
 
@@ -132,6 +132,7 @@ test.describe("Stage 3 Motion: Gestures, Scroll Snap, Staggering & Accessible Co
 
     // 6. Reduced and Off modes suppress transform/animation cleanly
     await page.goto("/settings", { waitUntil: "networkidle" });
+    await page.getByTestId("settings-hub-appearance").click();
     await page.getByTestId("settings-animations-select").selectOption("reduced");
     await expect(page.locator("html")).toHaveAttribute("data-motion", "reduced");
 
@@ -142,6 +143,7 @@ test.describe("Stage 3 Motion: Gestures, Scroll Snap, Staggering & Accessible Co
 
     // Restore default Full setting for user convenience
     await page.goto("/settings", { waitUntil: "networkidle" });
+    await page.getByTestId("settings-hub-appearance").click();
     await page.getByTestId("settings-animations-select").selectOption("full");
   });
 
@@ -149,8 +151,8 @@ test.describe("Stage 3 Motion: Gestures, Scroll Snap, Staggering & Accessible Co
     browser,
   }) => {
     const cases: Array<{ locale: "ta" | "hi"; expectedSignIn: string }> = [
-      { locale: "ta", expectedSignIn: "மேஜிக் இணைப்பை அனுப்பு" },
-      { locale: "hi", expectedSignIn: "मैजिक लिंक भेजें" },
+      { locale: "ta", expectedSignIn: "உள்நுழைக" },
+      { locale: "hi", expectedSignIn: "साइन इन करें" },
     ];
 
     for (const c of cases) {

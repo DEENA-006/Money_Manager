@@ -99,7 +99,6 @@ test.describe("Phase 8 — Reports Studio, Calendar & Scheduled Email Security/E
 
     test.setTimeout(120000);
     await page.goto("/login");
-    await page.getByRole("button", { name: /Use email & password/i }).click();
     await page.getByLabel("Email address").fill(email);
     await page.getByLabel("Password").fill(password);
     await page.getByRole("button", { name: "Sign in" }).click();
@@ -139,6 +138,7 @@ test.describe("Phase 8 — Reports Studio, Calendar & Scheduled Email Security/E
     }
 
     await page.goto("/settings", { waitUntil: "networkidle" });
+    await page.getByTestId("settings-hub-notifications").click();
     await expect(page.getByTestId("monthly-report-email-toggle")).toBeVisible();
     await expect(page.getByTestId("send-test-report-btn")).toBeVisible();
     for (const vp of [
