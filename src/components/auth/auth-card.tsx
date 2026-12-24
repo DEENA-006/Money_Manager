@@ -455,19 +455,23 @@ export function AuthCard({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             email: email.trim(),
+            otp: parsedOtp.data,
             code: parsedOtp.data,
             verificationType,
+            name: fullName.trim() || undefined,
             fullName: fullName.trim() || undefined,
+            password: verificationType === "signup" && password ? password : undefined,
             redirectTo:
               verificationType === "recovery" ? "/reset-password" : postLoginTarget,
           }),
         });
         const body = (await res.json().catch(() => ({}))) as {
           ok?: boolean;
+          success?: boolean;
           error?: string;
           redirectTo?: string;
         };
-        if (!res.ok || !body.ok) {
+        if (!res.ok || (!body.ok && !body.success)) {
           const msgKey = body.error ?? "auth.errors.invalidCode";
           setErrorKey(msgKey);
           triggerOtpShake();
@@ -495,10 +499,12 @@ export function AuthCard({
       email,
       fullName,
       navigateAfterSuccess,
+      password,
       postLoginTarget,
       resolveErrorText,
       showToast,
       t,
+      triggerOtpShake,
       verificationType,
     ]
   );

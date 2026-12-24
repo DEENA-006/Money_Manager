@@ -188,6 +188,13 @@ describe("Two-user PostgreSQL Row Level Security verification (Phase 1 Core Logg
       path.resolve(process.cwd(), "supabase/migrations/0014_phase9b_indexes.sql"),
       "utf8"
     );
+    const sql15 = fs.readFileSync(
+      path.resolve(
+        process.cwd(),
+        "supabase/migrations/0015_email_otp_verifications.sql"
+      ),
+      "utf8"
+    );
     await db.exec(sql1);
     await db.exec(sql2);
     await db.exec(sql3);
@@ -202,6 +209,7 @@ describe("Two-user PostgreSQL Row Level Security verification (Phase 1 Core Logg
     await db.exec(sql12);
     await db.exec(sql13);
     await db.exec(sql14);
+    await db.exec(sql15);
 
     await db.query(
       "INSERT INTO auth.users (id, email) VALUES ($1, $2), ($3, $4), ($5, $6)",
@@ -1912,5 +1920,27 @@ describe("Two-user PostgreSQL Row Level Security verification (Phase 1 Core Logg
       "idx_notifications_user_unread_created",
       "idx_transactions_user_updated_at",
     ]);
+
+    // Email OTP hashes stored in public.email_otp_verifications are strictly service-role only
+    await db.query(
+      `INSERT INTO public.email_otp_verifications (email, purpose, otp_hash, expires_at)
+       VALUES ($1, 'signup', 'hmac-sha256-digest', now() + interval '10 minutes')`,
+      [USER_A.email]
+    );
+
+    for (const actor of [USER_A, USER_B, USER_C]) {
+      await asUser(actor, async (run) => {
+        await expect(
+          run("SELECT otp_hash FROM public.email_otp_verifications")
+        ).rejects.toThrow();
+        await expect(
+          run(
+            `INSERT INTO public.email_otp_verifications (email, purpose, otp_hash, expires_at)
+             VALUES ($1, 'signup', 'spoof', now() + interval '10 minutes')`,
+            [actor.email]
+          )
+        ).rejects.toThrow();
+      });
+    }
   });
 });

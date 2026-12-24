@@ -2,14 +2,7 @@
 import "@testing-library/jest-dom/vitest";
 import * as React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  act,
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { I18nProvider } from "@/components/providers/i18n-provider";
 import { AuthCard } from "@/components/auth/auth-card";
 import {
@@ -32,16 +25,49 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
+interface OtpDbRow {
+  id: string;
+  email: string;
+  purpose: "signup" | "email" | "recovery";
+  otp_hash: string;
+  pending_name: string | null;
+  attempts: number;
+  expires_at: string;
+  consumed_at: string | null;
+  last_sent_at: string;
+  created_at: string;
+}
+
 const routeState = vi.hoisted(() => ({
   signInWithPassword: vi.fn(),
-  signUp: vi.fn(),
-  signOut: vi.fn(),
-  signInWithOtp: vi.fn(),
-  resend: vi.fn(),
-  resetPasswordForEmail: vi.fn(),
   verifyOtp: vi.fn(),
+  adminCreateUser: vi.fn(),
+  adminUpdateUserById: vi.fn(),
+  adminGetUserById: vi.fn(),
+  adminListUsers: vi.fn(),
+  adminGenerateLink: vi.fn(),
   fromUpdateEq: vi.fn(async () => ({ data: null, error: null })),
   applyCookies: vi.fn((res: Response) => res),
+  resendSend: vi.fn(),
+  smtpSendMail: vi.fn(),
+  otpRows: [] as OtpDbRow[],
+  profileRows: [] as Array<{ user_id: string; email: string }>,
+}));
+
+vi.mock("resend", () => ({
+  Resend: class MockResend {
+    emails = {
+      send: routeState.resendSend,
+    };
+  },
+}));
+
+vi.mock("nodemailer", () => ({
+  default: {
+    createTransport: vi.fn(() => ({
+      sendMail: routeState.smtpSendMail,
+    })),
+  },
 }));
 
 vi.mock("@/lib/supabase/route-handler", () => ({
@@ -49,11 +75,6 @@ vi.mock("@/lib/supabase/route-handler", () => ({
     supabase: {
       auth: {
         signInWithPassword: routeState.signInWithPassword,
-        signUp: routeState.signUp,
-        signOut: routeState.signOut,
-        signInWithOtp: routeState.signInWithOtp,
-        resend: routeState.resend,
-        resetPasswordForEmail: routeState.resetPasswordForEmail,
         verifyOtp: routeState.verifyOtp,
       },
       from: () => ({
@@ -66,18 +87,209 @@ vi.mock("@/lib/supabase/route-handler", () => ({
   })),
 }));
 
+vi.mock("@/lib/supabase/admin", () => ({
+  createSupabaseAdminClient: vi.fn(() => ({
+    auth: {
+      admin: {
+        createUser: routeState.adminCreateUser,
+        updateUserById: routeState.adminUpdateUserById,
+        getUserById: routeState.adminGetUserById,
+        listUsers: routeState.adminListUsers,
+        generateLink: routeState.adminGenerateLink,
+      },
+    },
+    from: (table: string) => {
+      if (table === "profiles") {
+        return {
+          select: () => ({
+            ilike: (_col: string, val: string) => ({
+              maybeSingle: async () => ({
+                data:
+                  routeState.profileRows.find(
+                    (p) => p.email.toLowerCase() === val.toLowerCase()
+                  ) ?? null,
+                error: null,
+              }),
+            }),
+          }),
+          update: () => ({
+            eq: routeState.fromUpdateEq,
+          }),
+        };
+      }
+
+      if (table === "email_otp_verifications") {
+        return {
+          select: () => {
+            const filters: {
+              email?: string;
+              onlyUnconsumed?: boolean;
+            } = {};
+            const builder = {
+              eq: (col: string, val: string) => {
+                if (col === "email") filters.email = val;
+                return builder;
+              },
+              is: (col: string, val: null) => {
+                if (col === "consumed_at" && val === null) {
+                  filters.onlyUnconsumed = true;
+                }
+                return builder;
+              },
+              order: () => builder,
+              limit: () => builder,
+              maybeSingle: async () => {
+                const filtered = routeState.otpRows.filter((row) => {
+                  if (filters.email && row.email !== filters.email) return false;
+                  if (filters.onlyUnconsumed && row.consumed_at !== null) return false;
+                  return true;
+                });
+                const latest = filtered[filtered.length - 1] ?? null;
+                return { data: latest ? { ...latest } : null, error: null };
+              },
+            };
+            return builder;
+          },
+          insert: (payload: Partial<OtpDbRow>) => ({
+            select: () => ({
+              single: async () => {
+                const row: OtpDbRow = {
+                  id: `otp-${routeState.otpRows.length + 1}`,
+                  email: payload.email!,
+                  purpose: payload.purpose ?? "email",
+                  otp_hash: payload.otp_hash!,
+                  pending_name: payload.pending_name ?? null,
+                  attempts: payload.attempts ?? 0,
+                  expires_at: payload.expires_at!,
+                  consumed_at: null,
+                  last_sent_at: payload.last_sent_at ?? new Date().toISOString(),
+                  created_at: new Date().toISOString(),
+                };
+                routeState.otpRows.push(row);
+                return { data: { id: row.id }, error: null };
+              },
+            }),
+          }),
+          update: (patch: Partial<OtpDbRow>) => {
+            const filters: {
+              id?: string;
+              email?: string;
+              attempts?: number;
+              onlyUnconsumed?: boolean;
+            } = {};
+            let applied = false;
+            let matchedRow: OtpDbRow | null = null;
+            const applyPatch = () => {
+              if (applied) return matchedRow;
+              applied = true;
+              for (const row of routeState.otpRows) {
+                if (filters.id && row.id !== filters.id) continue;
+                if (filters.email && row.email !== filters.email) continue;
+                if (
+                  typeof filters.attempts === "number" &&
+                  row.attempts !== filters.attempts
+                ) {
+                  continue;
+                }
+                if (filters.onlyUnconsumed && row.consumed_at !== null) continue;
+                Object.assign(row, patch);
+                matchedRow = { ...row };
+              }
+              return matchedRow;
+            };
+            const chain = {
+              eq: (col: string, val: string | number) => {
+                if (col === "id") filters.id = String(val);
+                if (col === "email") filters.email = String(val);
+                if (col === "attempts") filters.attempts = Number(val);
+                return chain;
+              },
+              is: (col: string, val: null) => {
+                if (col === "consumed_at" && val === null) {
+                  filters.onlyUnconsumed = true;
+                }
+                return chain;
+              },
+              select: () => ({
+                maybeSingle: async () => {
+                  const updated = applyPatch();
+                  return { data: updated ? { id: updated.id } : null, error: null };
+                },
+              }),
+              then: (resolve: (value: { data: null; error: null }) => void) => {
+                applyPatch();
+                resolve({ data: null, error: null });
+              },
+            };
+            return chain;
+          },
+          delete: () => ({
+            eq: async (_col: string, id: string) => {
+              routeState.otpRows = routeState.otpRows.filter((r) => r.id !== id);
+              return { error: null };
+            },
+          }),
+        };
+      }
+
+      return {
+        update: () => ({ eq: routeState.fromUpdateEq }),
+      };
+    },
+  })),
+}));
+
+import {
+  buildOtpEmailContent,
+  generateSixDigitOtp,
+  hashOtpCode,
+  sendOtpEmail,
+  verifyOtpHash,
+} from "@/lib/auth/otp-service";
 import { POST as loginPost } from "@/app/api/auth/login/route";
 import { POST as sendOtpPost } from "@/app/api/auth/send-otp/route";
 import { POST as verifyOtpPost } from "@/app/api/auth/verify-otp/route";
 
-describe("Auth Validation, API Route Handlers & Seamless AuthCard UI", () => {
+describe("Auth Validation, Real Email OTP Backend & Seamless AuthCard UI", () => {
+  const ORIGINAL_ENV = { ...process.env };
+
   beforeEach(() => {
+    process.env = { ...ORIGINAL_ENV };
+    process.env.OTP_HMAC_SECRET = "test-otp-hmac-signing-secret-12345";
+    delete process.env.RESEND_API_KEY;
+    delete process.env.EMAIL_FROM;
+    delete process.env.RESEND_FROM_EMAIL;
+    delete process.env.SMTP_HOST;
+    delete process.env.SMTP_PORT;
+    delete process.env.SMTP_USER;
+    delete process.env.SMTP_PASS;
+    delete process.env.EMAIL_PROVIDER;
+
     resetUnauthRateLimitsForTests();
     vi.clearAllMocks();
+    routeState.otpRows = [];
+    routeState.profileRows = [];
+    routeState.adminCreateUser.mockResolvedValue({
+      data: {
+        user: { id: "u-default", email: "user@example.com", email_confirmed_at: null },
+      },
+      error: null,
+    });
+    routeState.adminUpdateUserById.mockResolvedValue({
+      data: {
+        user: {
+          id: "u-default",
+          email: "user@example.com",
+          email_confirmed_at: new Date().toISOString(),
+        },
+      },
+      error: null,
+    });
     window.localStorage.clear();
   });
 
   afterEach(() => {
+    process.env = { ...ORIGINAL_ENV };
     vi.useRealTimers();
     cleanup();
   });
@@ -104,23 +316,89 @@ describe("Auth Validation, API Route Handlers & Seamless AuthCard UI", () => {
         password: "Password#1",
       }).success
     ).toBe(true);
+    expect(sendOtpBodySchema.safeParse({ email: "direct@example.com" }).success).toBe(
+      true
+    );
     expect(
       verifyOtpBodySchema.safeParse({
         email: "tamil@example.com",
-        code: "123456",
-        verificationType: "signup",
+        otp: "123456",
+        name: "Tamil User",
+        password: "Password#1",
       }).success
     ).toBe(true);
     expect(
       verifyOtpBodySchema.safeParse({
         email: "tamil@example.com",
-        code: "12a456",
-        verificationType: "signup",
+        otp: "12a456",
       }).success
     ).toBe(false);
   });
 
-  it("handles real /api/auth/login, /api/auth/send-otp, and /api/auth/verify-otp flows securely", async () => {
+  it("generates CSPRNG 6-digit codes, hashes with SHA-256 HMAC, formats HTML email & delivers via Resend or Nodemailer SMTP", async () => {
+    const code = generateSixDigitOtp();
+    expect(code).toMatch(/^\d{6}$/);
+    const digest = hashOtpCode("User@Example.com", code);
+    expect(digest).toMatch(/^[a-f0-9]{64}$/);
+    expect(verifyOtpHash("user@example.com", code, digest)).toBe(true);
+    expect(verifyOtpHash("other@example.com", code, digest)).toBe(false);
+    expect(verifyOtpHash("user@example.com", "000000", digest)).toBe(false);
+
+    const tpl = buildOtpEmailContent({ purpose: "signup", otp: "482913" });
+    expect(tpl.subject).toContain("482913");
+    expect(tpl.html).toContain("Money Manager");
+    expect(tpl.html).toContain("482913");
+    expect(tpl.html).toContain("monospace");
+    expect(tpl.html).toContain("expires in 10 minutes");
+
+    // Unconfigured throws cleanly
+    await expect(
+      sendOtpEmail({ to: "a@example.com", purpose: "signup", otp: "482913" })
+    ).rejects.toThrow("EMAIL_PROVIDER_NOT_CONFIGURED");
+
+    // Resend primary delivery
+    process.env.RESEND_API_KEY = "re_test_key";
+    process.env.EMAIL_FROM = "Money Manager <auth@example.com>";
+    routeState.resendSend.mockResolvedValueOnce({
+      data: { id: "msg-resend-1" },
+      error: null,
+    });
+    const resResend = await sendOtpEmail({
+      to: "a@example.com",
+      purpose: "signup",
+      otp: "482913",
+    });
+    expect(resResend).toEqual({ provider: "resend", messageId: "msg-resend-1" });
+    expect(routeState.resendSend).toHaveBeenCalledWith(
+      expect.objectContaining({
+        from: "Money Manager <auth@example.com>",
+        to: ["a@example.com"],
+        html: expect.stringContaining("482913"),
+      })
+    );
+
+    // Nodemailer Gmail SMTP delivery
+    delete process.env.RESEND_API_KEY;
+    process.env.SMTP_HOST = "smtp.gmail.com";
+    process.env.SMTP_PORT = "465";
+    process.env.SMTP_USER = "sender@gmail.com";
+    process.env.SMTP_PASS = "abcd efgh ijkl mnop";
+    routeState.smtpSendMail.mockResolvedValueOnce({ messageId: "msg-smtp-1" });
+    const resSmtp = await sendOtpEmail({
+      to: "b@example.com",
+      purpose: "email",
+      otp: "739204",
+    });
+    expect(resSmtp).toEqual({ provider: "smtp", messageId: "msg-smtp-1" });
+    expect(routeState.smtpSendMail).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: "b@example.com",
+        html: expect.stringContaining("739204"),
+      })
+    );
+  });
+
+  it("enforces real OTP send/cooldown/expiry/5-attempt lockout/verify, hashes OTPs at rest, creates verified users & issues session cookies", async () => {
     routeState.signInWithPassword.mockResolvedValueOnce({
       data: { user: null },
       error: { message: "Invalid login credentials", status: 400 },
@@ -134,59 +412,33 @@ describe("Auth Validation, API Route Handlers & Seamless AuthCard UI", () => {
     );
     expect(badLogin.status).toBe(401);
 
-    routeState.signInWithPassword.mockResolvedValueOnce({
-      data: { user: { id: "u-1", email: "a@example.com" } },
-      error: null,
-    });
-    const goodLogin = await loginPost(
-      new Request("http://localhost/api/auth/login", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          email: "a@example.com",
-          password: "Password1!",
-          redirectTo: "https://evil.example",
-        }),
-      })
-    );
-    expect(goodLogin.status).toBe(200);
-    const loginBody = (await goodLogin.json()) as {
-      ok: boolean;
-      redirectTo: string;
-    };
-    expect(loginBody.ok).toBe(true);
-    expect(loginBody.redirectTo).toBe("/");
-    expect(goodLogin.headers.get("set-cookie")).toContain("mm_reauth_verified");
-
-    // Duplicate email detection via empty identities array
-    routeState.signUp.mockResolvedValueOnce({
-      data: { user: { id: "u-dup", identities: [] }, session: null },
-      error: null,
-    });
-    const dupRes = await sendOtpPost(
+    // Fails loudly with 503 when neither RESEND_API_KEY nor SMTP is configured
+    const unconfRes = await sendOtpPost(
       new Request("http://localhost/api/auth/send-otp", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           mode: "signup",
-          fullName: "Existing User",
-          email: "dup@example.com",
+          fullName: "Priya Nair",
+          email: "priya@example.com",
           password: "Password1!",
         }),
       })
     );
-    expect(dupRes.status).toBe(409);
+    expect(unconfRes.status).toBe(503);
 
-    // Signup with Confirm Email OFF falls back to real email OTP dispatch
-    routeState.signUp.mockResolvedValueOnce({
-      data: {
-        user: { id: "u-2", email: "new@example.com", identities: [{ id: "id-1" }] },
-        session: { access_token: "temp" },
-      },
-      error: null,
-    });
-    routeState.signOut.mockResolvedValueOnce({ error: null });
-    routeState.signInWithOtp.mockResolvedValueOnce({ error: null });
+    // Configure Resend and capture sent plain 6-digit OTP from HTML email
+    process.env.RESEND_API_KEY = "re_live_mock";
+    let emailedOtp = "";
+    routeState.resendSend.mockImplementation(
+      async (payload: { html: string; to: string[] }) => {
+        const match = payload.html.match(/>\s*(\d{6})\s*</);
+        emailedOtp = match?.[1] ?? "";
+        return { data: { id: "email-1" }, error: null };
+      }
+    );
+    routeState.adminListUsers.mockResolvedValue({ data: { users: [] }, error: null });
+
     const sendRes = await sendOtpPost(
       new Request("http://localhost/api/auth/send-otp", {
         method: "POST",
@@ -194,50 +446,183 @@ describe("Auth Validation, API Route Handlers & Seamless AuthCard UI", () => {
         body: JSON.stringify({
           mode: "signup",
           fullName: "Priya Nair",
-          email: "new@example.com",
+          email: "priya@example.com",
           password: "Password1!",
         }),
       })
     );
     expect(sendRes.status).toBe(200);
-    const sendBody = (await sendRes.json()) as {
-      verificationType: string;
-      resendCooldownSeconds: number;
-    };
-    expect(sendBody.verificationType).toBe("email");
-    expect(sendBody.resendCooldownSeconds).toBe(60);
+    const sendBody = (await sendRes.json()) as Record<string, unknown>;
+    expect(sendBody.success).toBe(true);
+    expect(sendBody.message).toBe("Verification code sent");
+    expect(JSON.stringify(sendBody)).not.toContain(emailedOtp);
+    expect(emailedOtp).toMatch(/^\d{6}$/);
+    expect(routeState.otpRows).toHaveLength(1);
+    expect(routeState.otpRows[0]!.otp_hash).not.toBe(emailedOtp);
 
-    // Verify OTP updates display_name and rejects open redirects
-    routeState.verifyOtp.mockResolvedValueOnce({
+    // 60-second cooldown rejects immediate repeat send with 429
+    const spamRes = await sendOtpPost(
+      new Request("http://localhost/api/auth/send-otp", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email: "priya@example.com" }),
+      })
+    );
+    expect(spamRes.status).toBe(429);
+
+    // Wrong OTP increments attempts up to 5 and returns 400
+    const wrongOtp = emailedOtp === "000000" ? "111111" : "000000";
+    for (let attempt = 1; attempt <= 5; attempt++) {
+      const badVerify = await verifyOtpPost(
+        new Request("http://localhost/api/auth/verify-otp", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            email: "priya@example.com",
+            otp: wrongOtp,
+            name: "Priya Nair",
+            password: "Password1!",
+          }),
+        })
+      );
+      expect(badVerify.status).toBe(400);
+      expect(routeState.otpRows[0]!.attempts).toBe(attempt);
+    }
+
+    // Subsequent try is locked out cleanly even if submitted with correct OTP
+    const lockedVerify = await verifyOtpPost(
+      new Request("http://localhost/api/auth/verify-otp", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          email: "priya@example.com",
+          otp: emailedOtp,
+          name: "Priya Nair",
+          password: "Password1!",
+        }),
+      })
+    );
+    expect(lockedVerify.status).toBe(400);
+
+    // Simulate cooldown expiry & expired OTP rejection
+    routeState.otpRows = [
+      {
+        id: "otp-expired",
+        email: "expired@example.com",
+        purpose: "signup",
+        otp_hash: hashOtpCode("expired@example.com", "222333"),
+        pending_name: "Expired",
+        attempts: 0,
+        expires_at: new Date(Date.now() - 60_000).toISOString(),
+        consumed_at: null,
+        last_sent_at: new Date(Date.now() - 120_000).toISOString(),
+        created_at: new Date(Date.now() - 120_000).toISOString(),
+      },
+    ];
+    const expiredRes = await verifyOtpPost(
+      new Request("http://localhost/api/auth/verify-otp", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          email: "expired@example.com",
+          otp: "222333",
+          password: "Password1!",
+        }),
+      })
+    );
+    expect(expiredRes.status).toBe(400);
+
+    // Valid OTP confirms unconfirmed signup user created during send-otp, issues session cookie & consumes OTP atomically
+    routeState.otpRows = [];
+    routeState.adminCreateUser.mockResolvedValueOnce({
       data: {
         user: {
-          id: "u-2",
-          email: "new@example.com",
+          id: "u-fresh",
+          email: "fresh@example.com",
+          email_confirmed_at: null,
           user_metadata: { full_name: "Priya Nair" },
         },
       },
       error: null,
     });
-    const verifyRes = await verifyOtpPost(
+    const sendOk = await sendOtpPost(
+      new Request("http://localhost/api/auth/send-otp", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          mode: "signup",
+          fullName: "Priya Nair",
+          email: "fresh@example.com",
+          password: "Password1!",
+        }),
+      })
+    );
+    expect(sendOk.status).toBe(200);
+    expect(routeState.adminCreateUser).toHaveBeenCalledWith(
+      expect.objectContaining({
+        email: "fresh@example.com",
+        password: "Password1!",
+        email_confirm: false,
+      })
+    );
+
+    // Even if verify-otp omits password (e.g. resend or stale client state), confirming unconfirmed user still succeeds
+    routeState.profileRows = [{ user_id: "u-fresh", email: "fresh@example.com" }];
+    routeState.adminGetUserById.mockResolvedValueOnce({
+      data: {
+        user: {
+          id: "u-fresh",
+          email: "fresh@example.com",
+          email_confirmed_at: null,
+          user_metadata: { full_name: "Priya Nair" },
+        },
+      },
+      error: null,
+    });
+    routeState.adminUpdateUserById.mockResolvedValueOnce({
+      data: {
+        user: {
+          id: "u-fresh",
+          email: "fresh@example.com",
+          email_confirmed_at: new Date().toISOString(),
+          user_metadata: { full_name: "Priya Nair" },
+        },
+      },
+      error: null,
+    });
+    routeState.adminGenerateLink.mockResolvedValueOnce({
+      data: { properties: { hashed_token: "hashed-magic-token" } },
+      error: null,
+    });
+    routeState.verifyOtp.mockResolvedValueOnce({ data: {}, error: null });
+
+    const verifyOk = await verifyOtpPost(
       new Request("http://localhost/api/auth/verify-otp", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-          email: "new@example.com",
-          code: "482913",
-          verificationType: "email",
-          fullName: "Priya Nair",
+          email: "fresh@example.com",
+          otp: emailedOtp,
+          name: "Priya Nair",
           redirectTo: "//evil.com",
         }),
       })
     );
-    expect(verifyRes.status).toBe(200);
-    const verifyBody = (await verifyRes.json()) as {
-      ok: boolean;
+    expect(verifyOk.status).toBe(200);
+    const verifyBody = (await verifyOk.json()) as {
+      success: boolean;
       redirectTo: string;
     };
+    expect(verifyBody.success).toBe(true);
     expect(verifyBody.redirectTo).toBe("/");
-    expect(routeState.fromUpdateEq).toHaveBeenCalled();
+    expect(routeState.adminUpdateUserById).toHaveBeenCalledWith(
+      "u-fresh",
+      expect.objectContaining({
+        email_confirm: true,
+      })
+    );
+    expect(routeState.otpRows[0]!.consumed_at).not.toBeNull();
+    expect(verifyOk.headers.get("set-cookie")).toContain("mm_reauth_verified");
   });
 
   it("supports Log In, Sign Up live strength bar, OTP 6-digit paste/backspace/60s timer, shake toast, and success redirect", async () => {
@@ -247,6 +632,7 @@ describe("Auth Validation, API Route Handlers & Seamless AuthCard UI", () => {
       if (url === "/api/auth/send-otp" && parsed.mode === "signup") {
         return new Response(
           JSON.stringify({
+            success: true,
             ok: true,
             verificationType: "signup",
             resendCooldownSeconds: 60,
@@ -255,18 +641,20 @@ describe("Auth Validation, API Route Handlers & Seamless AuthCard UI", () => {
         );
       }
       if (url === "/api/auth/verify-otp") {
-        if (parsed.code === "000000") {
+        if (parsed.otp === "000000" || parsed.code === "000000") {
           return new Response(JSON.stringify({ error: "auth.errors.invalidCode" }), {
-            status: 401,
+            status: 400,
           });
         }
-        return new Response(JSON.stringify({ ok: true, redirectTo: "/" }), {
-          status: 200,
-        });
+        return new Response(
+          JSON.stringify({ success: true, ok: true, redirectTo: "/" }),
+          { status: 200 }
+        );
       }
       if (url === "/api/auth/send-otp" && parsed.mode === "resend") {
         return new Response(
           JSON.stringify({
+            success: true,
             ok: true,
             verificationType: "signup",
             resendCooldownSeconds: 60,

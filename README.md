@@ -60,7 +60,7 @@ Set `NEXT_PUBLIC_VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` with the generated va
 
 ### 4. Run Database Migrations in Order
 
-Apply every SQL file in `supabase/migrations/` strictly in numeric order (`0001` through `0014`) via the Supabase Dashboard **SQL Editor** or `supabase db push`:
+Apply every SQL file in `supabase/migrations/` strictly in numeric order (`0001` through `0015`) via the Supabase Dashboard **SQL Editor** or `supabase db push`:
 
 | Order | Migration File                                            | Purpose                                                                                                                                                                                                                                                      |
 | ----- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -78,6 +78,7 @@ Apply every SQL file in `supabase/migrations/` strictly in numeric order (`0001`
 | 12    | `supabase/migrations/0012_phase10_account_management.sql` | `plan` flag, `deletion_requests`/grace window, `last_active_date`, owner count-only RPCs, private `avatars` bucket                                                                                                                                           |
 | 13    | `supabase/migrations/0013_phase9a_hardening.sql`          | Security hardening constraints, RLS refinements, and rate/policy checks                                                                                                                                                                                      |
 | 14    | `supabase/migrations/0014_phase9b_indexes.sql`            | Composite query speed indexes (`idx_transactions_user_updated_at`, `idx_household_invitations_hh_status`, `idx_notifications_user_unread_created`)                                                                                                           |
+| 15    | `supabase/migrations/0015_email_otp_verifications.sql`    | Service-role-only `email_otp_verifications` table storing HMAC-SHA256 6-digit email OTP hashes, expiry, cooldown & attempt counts with strict RLS                                                                                                            |
 
 Verify in Supabase Storage that private buckets `receipts`, `backups`, and `avatars` exist with `Public = false`.
 
@@ -95,27 +96,31 @@ Open `http://localhost:3000`. Note: testing Web Push, camera receipts, or WebAut
 
 All server-only variables are read only in Server Components, Server Actions, or Route Handlers. Only `NEXT_PUBLIC_*` variables are exposed to browser code.
 
-| Name                            | Scope       | Required    | Where Used                                                                                | Purpose                                                                        |
-| ------------------------------- | ----------- | ----------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `NEXT_PUBLIC_SUPABASE_URL`      | Public      | Yes         | Client + Server (`src/lib/env.ts`)                                                        | Supabase project HTTPS URL                                                     |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Public      | Yes         | Client + Server (`src/lib/env.ts`)                                                        | Supabase public anonymous/publishable key (enforced by RLS)                    |
-| `NEXT_PUBLIC_APP_URL`           | Public      | Recommended | Auth callbacks, emails, manifests, report links                                           | Canonical base URL (for example `https://your-app.vercel.app`)                 |
-| `NEXT_PUBLIC_VAPID_PUBLIC_KEY`  | Public      | Optional    | Browser PushManager + Web Push                                                            | Public VAPID key for browser push subscriptions                                |
-| `VAPID_PUBLIC_KEY`              | Server-only | Optional    | `src/lib/push/vapid.ts`                                                                   | Server fallback public VAPID key if `NEXT_PUBLIC_VAPID_PUBLIC_KEY` is unset    |
-| `VAPID_PRIVATE_KEY`             | Server-only | Optional    | `src/lib/push/vapid.ts`                                                                   | Private VAPID key used to sign Web Push requests                               |
-| `VAPID_SUBJECT`                 | Server-only | Optional    | `src/lib/push/vapid.ts`                                                                   | Contact `mailto:` URI for Web Push push-service identification                 |
-| `SUPABASE_SERVICE_ROLE_KEY`     | Server-only | Yes (prod)  | Cron jobs, account deletion, owner aggregate metrics, email checks                        | Privileged server client key (never expose to client)                          |
-| `CRON_SECRET`                   | Server-only | Yes (prod)  | All `/api/cron/*` routes (`Authorization: Bearer <CRON_SECRET>`)                          | Constant-time shared secret authenticating external cron requests              |
-| `OWNER_EMAIL`                   | Server-only | Optional    | `src/lib/admin/owner.ts` (`/admin`)                                                       | Exact email address permitted to view aggregate `/admin` owner metrics         |
-| `APP_LOCK_COOKIE_SECRET`        | Server-only | Optional    | `src/lib/security/pin.ts`                                                                 | Dedicated HMAC secret for signed App Lock / re-auth cookies                    |
-| `REPORT_SHARE_SECRET`           | Server-only | Optional    | Report share-link signing & verification                                                  | Dedicated HMAC secret for 24-hour expiring report share links                  |
-| `RESEND_API_KEY`                | Server-only | Optional    | Monthly email reports (`/api/cron/monthly-report`), test report, account-deletion notices | API key for transactional PDF/notice emails via Resend                         |
-| `RESEND_FROM_EMAIL`             | Server-only | Optional    | Resend mail sender                                                                        | Verified sender address (for example `Money Manager <reports@yourdomain.com>`) |
-| `ENABLE_TELEGRAM_REMINDERS`     | Server-only | Optional    | Reminder dispatcher + `/settings` Telegram link API (`true` / `false`)                    | Feature flag enabling optional Telegram reminder linking                       |
-| `TELEGRAM_BOT_TOKEN`            | Server-only | Optional    | Telegram Bot API calls (when enabled)                                                     | Secret bot token from BotFather                                                |
-| `TELEGRAM_BOT_USERNAME`         | Server-only | Optional    | Telegram link prompt (`@username`)                                                        | Public Telegram bot handle shown when linking                                  |
-| `TELEGRAM_WEBHOOK_SECRET`       | Server-only | Optional    | `/api/telegram/webhook`                                                                   | Header verification secret for incoming Telegram updates                       |
-| `SUPABASE_DB_URL`               | Test-only   | Optional    | Live PostgreSQL integration check (PGlite runs locally without it)                        | Direct PostgreSQL connection string for external DB test runs                  |
+| Name                            | Scope       | Required    | Where Used                                                               | Purpose                                                                         |
+| ------------------------------- | ----------- | ----------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------- |
+| `NEXT_PUBLIC_SUPABASE_URL`      | Public      | Yes         | Client + Server (`src/lib/env.ts`)                                       | Supabase project HTTPS URL                                                      |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Public      | Yes         | Client + Server (`src/lib/env.ts`)                                       | Supabase public anonymous/publishable key (enforced by RLS)                     |
+| `NEXT_PUBLIC_APP_URL`           | Public      | Recommended | Auth callbacks, emails, manifests, report links                          | Canonical base URL (for example `https://your-app.vercel.app`)                  |
+| `NEXT_PUBLIC_VAPID_PUBLIC_KEY`  | Public      | Optional    | Browser PushManager + Web Push                                           | Public VAPID key for browser push subscriptions                                 |
+| `VAPID_PUBLIC_KEY`              | Server-only | Optional    | `src/lib/push/vapid.ts`                                                  | Server fallback public VAPID key if `NEXT_PUBLIC_VAPID_PUBLIC_KEY` is unset     |
+| `VAPID_PRIVATE_KEY`             | Server-only | Optional    | `src/lib/push/vapid.ts`                                                  | Private VAPID key used to sign Web Push requests                                |
+| `VAPID_SUBJECT`                 | Server-only | Optional    | `src/lib/push/vapid.ts`                                                  | Contact `mailto:` URI for Web Push push-service identification                  |
+| `SUPABASE_SERVICE_ROLE_KEY`     | Server-only | Yes (prod)  | Cron jobs, account deletion, owner aggregate metrics, email checks       | Privileged server client key (never expose to client)                           |
+| `CRON_SECRET`                   | Server-only | Yes (prod)  | All `/api/cron/*` routes (`Authorization: Bearer <CRON_SECRET>`)         | Constant-time shared secret authenticating external cron requests               |
+| `OWNER_EMAIL`                   | Server-only | Optional    | `src/lib/admin/owner.ts` (`/admin`)                                      | Exact email address permitted to view aggregate `/admin` owner metrics          |
+| `APP_LOCK_COOKIE_SECRET`        | Server-only | Optional    | `src/lib/security/pin.ts`                                                | Dedicated HMAC secret for signed App Lock / re-auth cookies                     |
+| `REPORT_SHARE_SECRET`           | Server-only | Optional    | Report share-link signing & verification                                 | Dedicated HMAC secret for 24-hour expiring report share links                   |
+| `RESEND_API_KEY`                | Server-only | Optional    | Email OTP (`/api/auth/send-otp`), monthly email reports, account notices | API key for transactional & OTP emails via Resend                               |
+| `EMAIL_FROM`                    | Server-only | Optional    | `src/lib/auth/otp-service.ts`                                            | Verified sender address for OTP emails (defaults to `RESEND_FROM_EMAIL` / SMTP) |
+| `RESEND_FROM_EMAIL`             | Server-only | Optional    | Resend mail sender                                                       | Verified sender address (for example `Money Manager <reports@yourdomain.com>`)  |
+| `SMTP_HOST` / `SMTP_PORT`       | Server-only | Optional    | `src/lib/auth/otp-service.ts` (Nodemailer fallback)                      | SMTP server host & port (e.g. `smtp.gmail.com` / `465`) when using Gmail SMTP   |
+| `SMTP_USER` / `SMTP_PASS`       | Server-only | Optional    | `src/lib/auth/otp-service.ts` (Nodemailer fallback)                      | SMTP username and Gmail App Password for zero-domain email OTP delivery         |
+| `OTP_HMAC_SECRET`               | Server-only | Optional    | `src/lib/auth/otp-service.ts`                                            | Dedicated HMAC-SHA256 key for Email OTP digests (falls back to service role)    |
+| `ENABLE_TELEGRAM_REMINDERS`     | Server-only | Optional    | Reminder dispatcher + `/settings` Telegram link API (`true` / `false`)   | Feature flag enabling optional Telegram reminder linking                        |
+| `TELEGRAM_BOT_TOKEN`            | Server-only | Optional    | Telegram Bot API calls (when enabled)                                    | Secret bot token from BotFather                                                 |
+| `TELEGRAM_BOT_USERNAME`         | Server-only | Optional    | Telegram link prompt (`@username`)                                       | Public Telegram bot handle shown when linking                                   |
+| `TELEGRAM_WEBHOOK_SECRET`       | Server-only | Optional    | `/api/telegram/webhook`                                                  | Header verification secret for incoming Telegram updates                        |
+| `SUPABASE_DB_URL`               | Test-only   | Optional    | Live PostgreSQL integration check (PGlite runs locally without it)       | Direct PostgreSQL connection string for external DB test runs                   |
 
 ---
 

@@ -1,223 +1,265 @@
 import { NextResponse } from "next/server";
-import { getRequestOrigin } from "@/lib/env";
+import {
+  findAuthUserByEmail,
+  generateSixDigitOtp,
+  getActiveEmailProvider,
+  hashOtpCode,
+  OTP_EXPIRY_MINUTES,
+  OTP_RESEND_COOLDOWN_SECONDS,
+  sendOtpEmail,
+  type OtpPurpose,
+} from "@/lib/auth/otp-service";
 import {
   checkUnauthRateLimit,
   getClientIpFromRequest,
 } from "@/lib/security/rate-limit";
-import { createSupabaseRouteHandlerClient } from "@/lib/supabase/route-handler";
-import {
-  mapAuthErrorToKey,
-  sanitizeRelativeRedirectPath,
-  sendOtpBodySchema,
-} from "@/lib/validation/auth";
+import { createSupabaseAdminClient } from "@/lib/supabase/admin";
+import { sendOtpBodySchema } from "@/lib/validation/auth";
 
 export async function POST(request: Request) {
   let body: unknown;
   try {
     body = await request.json();
   } catch {
-    return NextResponse.json({ error: "auth.errors.sendFailed" }, { status: 400 });
+    return NextResponse.json(
+      { error: "auth.errors.sendFailed", message: "Invalid JSON payload." },
+      { status: 400 }
+    );
   }
 
   const parsed = sendOtpBodySchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(
-      { error: parsed.error.issues[0]?.message ?? "auth.errors.invalidEmail" },
+      {
+        error: parsed.error.issues[0]?.message ?? "auth.errors.invalidEmail",
+        message: "Please enter a valid email address.",
+      },
       { status: 400 }
     );
   }
 
   const data = parsed.data;
-  const emailLower = data.email.toLowerCase();
+  const emailLower = data.email.trim().toLowerCase();
   const clientIp = getClientIpFromRequest(request);
 
-  if (
-    !checkUnauthRateLimit(`send_otp_ip:${clientIp}`, 15, 900) ||
-    !checkUnauthRateLimit(`send_otp_email:${emailLower}`, 6, 900)
-  ) {
-    return NextResponse.json({ error: "auth.errors.rateLimited" }, { status: 429 });
+  if (!checkUnauthRateLimit(`send_otp_ip:${clientIp}`, 20, 900)) {
+    return NextResponse.json(
+      {
+        error: "auth.errors.rateLimited",
+        message: "Too many requests. Please wait before trying again.",
+      },
+      { status: 429 }
+    );
   }
 
-  const client = await createSupabaseRouteHandlerClient();
-  if (!client) {
-    return NextResponse.json({ error: "auth.errors.supabaseMissing" }, { status: 503 });
+  const admin = createSupabaseAdminClient();
+  if (!admin) {
+    return NextResponse.json(
+      {
+        error: "auth.errors.supabaseMissing",
+        message: "Supabase service credentials are not configured.",
+      },
+      { status: 503 }
+    );
   }
 
-  const { supabase, applyCookies } = client;
-  const origin = getRequestOrigin(request);
+  const emailProvider = getActiveEmailProvider();
+  if (!emailProvider) {
+    return NextResponse.json(
+      {
+        error: "auth.errors.emailProviderMissing",
+        message:
+          "Email delivery is not configured. Set RESEND_API_KEY or SMTP credentials.",
+      },
+      { status: 503 }
+    );
+  }
+
+  let verificationType: OtpPurpose = "email";
+  let pendingName: string | null = null;
+  let signupPassword: string | undefined;
 
   if (data.mode === "signup") {
-    const cleanName = data.fullName.trim();
-    const { data: signUpData, error: signUpError } = await supabase.auth.signUp({
-      email: data.email,
-      password: data.password,
-      options: {
-        emailRedirectTo: `${origin}/auth/callback`,
-        data: {
-          full_name: cleanName,
-          display_name: cleanName,
-        },
-      },
-    });
-
-    if (signUpError) {
-      const errorKey = mapAuthErrorToKey(signUpError.message, "auth.errors.sendFailed");
-      const status =
-        errorKey === "auth.errors.accountExists"
-          ? 409
-          : signUpError.status === 429 || errorKey === "auth.errors.rateLimited"
-            ? 429
-            : 400;
-      return NextResponse.json({ error: errorKey }, { status });
-    }
-
-    if (
-      signUpData.user &&
-      Array.isArray(signUpData.user.identities) &&
-      signUpData.user.identities.length === 0
-    ) {
-      return NextResponse.json({ error: "auth.errors.accountExists" }, { status: 409 });
-    }
-
-    // If Supabase Confirm Email is ON (`session === null`), signup already emails the confirmation OTP.
-    // If Confirm Email is OFF (`session !== null`), clear the unverified session and issue a real email OTP
-    // so users always complete real 6-digit email verification cleanly.
-    let verificationType: "signup" | "email" = "signup";
-    if (signUpData.session) {
-      await supabase.auth.signOut();
-      const { error: otpError } = await supabase.auth.signInWithOtp({
-        email: data.email,
-        options: {
-          shouldCreateUser: false,
-          emailRedirectTo: `${origin}/auth/callback`,
-        },
-      });
-      if (otpError) {
-        const errorKey = mapAuthErrorToKey(otpError.message, "auth.errors.sendFailed");
-        const status =
-          otpError.status === 429 || errorKey === "auth.errors.rateLimited" ? 429 : 502;
-        return applyCookies(NextResponse.json({ error: errorKey }, { status }));
-      }
-      verificationType = "email";
-    }
-
-    return applyCookies(
-      NextResponse.json({
-        ok: true,
-        verificationType,
-        resendCooldownSeconds: 60,
-      })
-    );
+    verificationType = "signup";
+    pendingName = data.fullName.trim();
+    signupPassword = data.password;
+  } else if (data.mode === "recovery") {
+    verificationType = "recovery";
+  } else if (data.mode === "resend") {
+    verificationType = data.verificationType;
+  } else if (data.mode === "magic") {
+    verificationType = "email";
+  } else {
+    verificationType = data.verificationType ?? (data.password ? "signup" : "email");
+    pendingName = (data.fullName ?? data.name)?.trim() || null;
+    signupPassword = data.password;
   }
 
-  if (data.mode === "resend") {
-    if (data.verificationType === "signup") {
-      const { error } = await supabase.auth.resend({
-        type: "signup",
-        email: data.email,
-        options: {
-          emailRedirectTo: `${origin}/auth/callback`,
-        },
-      });
-      if (error) {
-        const errorKey = mapAuthErrorToKey(error.message, "auth.errors.resendFailed");
-        return NextResponse.json(
-          { error: errorKey },
-          {
-            status:
-              error.status === 429 || errorKey === "auth.errors.rateLimited"
-                ? 429
-                : 400,
-          }
-        );
-      }
-    } else if (data.verificationType === "recovery") {
-      const { error } = await supabase.auth.resetPasswordForEmail(data.email, {
-        redirectTo: `${origin}/auth/callback?next=${encodeURIComponent("/reset-password")}`,
-      });
-      if (
-        error &&
-        (error.status === 429 || error.message?.toLowerCase().includes("rate"))
-      ) {
-        return NextResponse.json({ error: "auth.errors.rateLimited" }, { status: 429 });
-      }
-    } else {
-      const nextPath = sanitizeRelativeRedirectPath(data.redirectTo, "/");
-      const { error } = await supabase.auth.signInWithOtp({
-        email: data.email,
-        options: {
-          shouldCreateUser: false,
-          emailRedirectTo: `${origin}/auth/callback?next=${encodeURIComponent(nextPath)}`,
-        },
-      });
-      if (error) {
-        const errorKey = mapAuthErrorToKey(error.message, "auth.errors.resendFailed");
-        return NextResponse.json(
-          { error: errorKey },
-          {
-            status:
-              error.status === 429 || errorKey === "auth.errors.rateLimited"
-                ? 429
-                : 400,
-          }
-        );
-      }
-    }
+  // Enforce strict per-email 60-second cooldown persisted in Postgres
+  const { data: latestRow } = await admin
+    .from("email_otp_verifications")
+    .select("id, last_sent_at")
+    .eq("email", emailLower)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
 
-    return applyCookies(
-      NextResponse.json({
-        ok: true,
-        verificationType: data.verificationType,
-        resendCooldownSeconds: 60,
-      })
-    );
+  if (latestRow?.last_sent_at) {
+    const elapsedMs = Date.now() - new Date(latestRow.last_sent_at).getTime();
+    const cooldownMs = OTP_RESEND_COOLDOWN_SECONDS * 1000;
+    if (elapsedMs < cooldownMs) {
+      const retryAfterSeconds = Math.max(1, Math.ceil((cooldownMs - elapsedMs) / 1000));
+      return NextResponse.json(
+        {
+          error: "auth.errors.rateLimited",
+          message: `Please wait ${retryAfterSeconds}s before requesting another code.`,
+          retryAfterSeconds,
+        },
+        {
+          status: 429,
+          headers: { "Retry-After": String(retryAfterSeconds) },
+        }
+      );
+    }
   }
 
-  if (data.mode === "recovery") {
-    const { error } = await supabase.auth.resetPasswordForEmail(data.email, {
-      redirectTo: `${origin}/auth/callback?next=${encodeURIComponent("/reset-password")}`,
-    });
-    if (
-      error &&
-      (error.status === 429 || error.message?.toLowerCase().includes("rate"))
-    ) {
-      return NextResponse.json({ error: "auth.errors.rateLimited" }, { status: 429 });
+  let existingSignupUser: Awaited<ReturnType<typeof findAuthUserByEmail>> = null;
+  if (verificationType === "signup") {
+    existingSignupUser = await findAuthUserByEmail(admin, emailLower);
+    if (existingSignupUser?.email_confirmed_at) {
+      return NextResponse.json(
+        {
+          error: "auth.errors.accountExists",
+          message: "An account with this email already exists.",
+        },
+        { status: 409 }
+      );
     }
-    return applyCookies(
-      NextResponse.json({
+  } else if (verificationType === "recovery") {
+    const existing = await findAuthUserByEmail(admin, emailLower);
+    if (!existing) {
+      // Uniform response avoids exposing registered emails during password reset.
+      return NextResponse.json({
+        success: true,
         ok: true,
         recoverySent: true,
         verificationType: "recovery",
-        resendCooldownSeconds: 60,
-      })
-    );
+        resendCooldownSeconds: OTP_RESEND_COOLDOWN_SECONDS,
+        message: "Verification code sent",
+      });
+    }
   }
 
-  // Passwordless login OTP fallback ("magic")
-  const nextPath = sanitizeRelativeRedirectPath(data.redirectTo, "/");
-  const { error: magicErr } = await supabase.auth.signInWithOtp({
-    email: data.email,
-    options: {
-      shouldCreateUser: true,
-      emailRedirectTo: `${origin}/auth/callback?next=${encodeURIComponent(nextPath)}`,
-    },
-  });
-  if (magicErr) {
-    const errorKey = mapAuthErrorToKey(magicErr.message, "auth.errors.sendFailed");
-    return NextResponse.json(
-      { error: errorKey },
-      {
-        status:
-          magicErr.status === 429 || errorKey === "auth.errors.rateLimited" ? 429 : 400,
-      }
-    );
-  }
+  const now = new Date();
+  const otp = generateSixDigitOtp();
+  const otpHash = hashOtpCode(emailLower, otp);
+  const expiresAt = new Date(now.getTime() + OTP_EXPIRY_MINUTES * 60_000).toISOString();
 
-  return applyCookies(
-    NextResponse.json({
-      ok: true,
-      verificationType: "email",
-      resendCooldownSeconds: 60,
+  // Invalidate any prior unconsumed codes for this email before storing the new code
+  await admin
+    .from("email_otp_verifications")
+    .update({ consumed_at: now.toISOString() })
+    .eq("email", emailLower)
+    .is("consumed_at", null);
+
+  const { data: inserted, error: insertErr } = await admin
+    .from("email_otp_verifications")
+    .insert({
+      email: emailLower,
+      purpose: verificationType,
+      otp_hash: otpHash,
+      pending_name: pendingName,
+      attempts: 0,
+      expires_at: expiresAt,
+      last_sent_at: now.toISOString(),
     })
-  );
+    .select("id")
+    .single();
+
+  if (insertErr || !inserted?.id) {
+    return NextResponse.json(
+      {
+        error: "auth.errors.sendFailed",
+        message: "Could not store verification request.",
+      },
+      { status: 500 }
+    );
+  }
+
+  try {
+    await sendOtpEmail({
+      to: emailLower,
+      purpose: verificationType,
+      otp,
+    });
+  } catch {
+    // Roll back the failed send so the user is not locked out for 60 seconds
+    await admin.from("email_otp_verifications").delete().eq("id", inserted.id);
+    return NextResponse.json(
+      {
+        error: "auth.errors.sendFailed",
+        message: "Couldn't send the verification code. Please try again.",
+      },
+      { status: 502 }
+    );
+  }
+
+  // Persist unconfirmed auth user with bcrypt password inside Supabase Auth so verify-otp succeeds
+  // cleanly even if password isn't re-submitted on resend or stale browser tab.
+  if (verificationType === "signup" && signupPassword) {
+    if (existingSignupUser && !existingSignupUser.email_confirmed_at) {
+      const existingMeta = (existingSignupUser.user_metadata ?? {}) as Record<
+        string,
+        unknown
+      >;
+      await admin.auth.admin.updateUserById(existingSignupUser.id, {
+        password: signupPassword,
+        ...(pendingName
+          ? {
+              user_metadata: {
+                ...existingMeta,
+                full_name: pendingName,
+                display_name: pendingName,
+              },
+            }
+          : {}),
+      });
+    } else if (!existingSignupUser) {
+      const createRes = await admin.auth.admin.createUser({
+        email: emailLower,
+        password: signupPassword,
+        email_confirm: false,
+        user_metadata: pendingName
+          ? { full_name: pendingName, display_name: pendingName }
+          : undefined,
+      });
+      if (createRes?.error) {
+        const raced = await findAuthUserByEmail(admin, emailLower);
+        if (raced?.email_confirmed_at) {
+          await admin.from("email_otp_verifications").delete().eq("id", inserted.id);
+          return NextResponse.json(
+            {
+              error: "auth.errors.accountExists",
+              message: "An account with this email already exists.",
+            },
+            { status: 409 }
+          );
+        }
+        if (raced && !raced.email_confirmed_at) {
+          await admin.auth.admin.updateUserById(raced.id, {
+            password: signupPassword,
+          });
+        }
+      }
+    }
+  }
+
+  return NextResponse.json({
+    success: true,
+    ok: true,
+    message: "Verification code sent",
+    verificationType,
+    resendCooldownSeconds: OTP_RESEND_COOLDOWN_SECONDS,
+    ...(verificationType === "recovery" ? { recoverySent: true } : {}),
+  });
 }

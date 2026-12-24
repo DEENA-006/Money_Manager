@@ -93,20 +93,44 @@ export const recoveryRequestSchema = z.object({
   email: emailSchema,
 });
 
-export const sendOtpBodySchema = z.discriminatedUnion("mode", [
-  signUpSendOtpSchema,
-  resendOtpSchema,
-  magicOtpSchema,
-  recoveryRequestSchema,
-]);
-
-export const verifyOtpBodySchema = z.object({
+export const directEmailOtpSchema = z.object({
+  mode: z.undefined().optional(),
   email: emailSchema,
-  code: otpCodeSchema,
-  verificationType: z.enum(["signup", "email", "recovery"]).default("signup"),
+  name: z.string().trim().max(100).optional(),
   fullName: z.string().trim().max(100).optional(),
+  password: passwordValueSchema.optional(),
+  verificationType: z.enum(["signup", "email", "recovery"]).optional(),
   redirectTo: z.string().max(256).optional(),
 });
+
+export const sendOtpBodySchema = z.union([
+  z.discriminatedUnion("mode", [
+    signUpSendOtpSchema,
+    resendOtpSchema,
+    magicOtpSchema,
+    recoveryRequestSchema,
+  ]),
+  directEmailOtpSchema,
+]);
+
+export const verifyOtpBodySchema = z
+  .object({
+    email: emailSchema,
+    otp: otpCodeSchema.optional(),
+    code: otpCodeSchema.optional(),
+    name: z.string().trim().max(100).optional(),
+    fullName: z.string().trim().max(100).optional(),
+    password: z.preprocess(
+      (val) => (typeof val === "string" && val.trim() === "" ? undefined : val),
+      passwordValueSchema.optional()
+    ),
+    verificationType: z.enum(["signup", "email", "recovery"]).default("signup"),
+    redirectTo: z.string().max(256).optional(),
+  })
+  .refine((data) => Boolean(data.otp ?? data.code), {
+    message: "auth.errors.invalidCode",
+    path: ["otp"],
+  });
 
 export const authLoginBodySchema = z.object({
   email: emailSchema,
